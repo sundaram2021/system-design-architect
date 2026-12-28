@@ -9,7 +9,7 @@ import { CanvasToolbar } from "./canvas/canvas-toolbar";
 import { ExportButton } from "./canvas/export-button";
 
 export function CanvasElement() {
-  const { canvasNodes, canvasEdges, canvasTitle, reset } = useArchitect();
+  const { canvasNodes, canvasEdges, canvasTitle, canvasVersion, reset } = useArchitect();
   const [showNewChatModal, setShowNewChatModal] = useState<boolean>(false);
   const canvasRef = useRef<HTMLDivElement>(null);
 
@@ -36,7 +36,8 @@ export function CanvasElement() {
           onNewDesign={() => setShowNewChatModal(true)}
         />
 
-        <CanvasView initialNodes={canvasNodes} initialEdges={canvasEdges} />
+        {/* React Flow owns drag state. Reset it only when a new diagram is committed. */}
+        <CanvasView key={canvasVersion} initialNodes={canvasNodes} initialEdges={canvasEdges} />
 
         <div className="absolute bottom-4 right-4 group z-10">
           <ExportButton isExporting={isExporting} onClick={handleExport} />

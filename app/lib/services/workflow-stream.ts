@@ -24,7 +24,12 @@ export async function streamWorkflow(
   const signal = AbortSignal.any([request.signal, work.signal, timeout]);
   let retrying: ((attempt: number) => void) | undefined;
   // Keep authentication and model selection errors as ordinary HTTP errors.
-  const model = await designModel(input.selection, signal, (attempt) => retrying?.(attempt));
+  const model = await designModel(
+    input.selection,
+    signal,
+    (attempt) => retrying?.(attempt),
+    input.retriesUsed,
+  );
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
     cancel() {
@@ -59,6 +64,7 @@ export async function streamWorkflow(
         emit({
           type: "error",
           status: timeout.aborted ? 504 : error instanceof PlanError ? error.status : 502,
+          resumable: timeout.aborted || (error instanceof PlanError && error.resumable),
           message: designError(timeout.aborted ? timeout.reason : error),
         });
       } finally {

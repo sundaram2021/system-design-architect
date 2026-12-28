@@ -38,16 +38,21 @@ const limits = {
   },
 };
 const renewalPeriod = 5 * 60_000;
-const lifetime = 8 * 60 * 60 * 1000;
+const lifetime = 10 * 60 * 60 * 1000;
 const endpoint = "https://app.invalid/api/chatgpt";
 
 // The SDK handler runs in-process. Its cookie and record are private to this
-// request, restored only after verifying both halves of the tab session.
+// request, restored only after verifying both halves of the browser session.
 export function connection(
   session?: Session,
-  options: { renewing?: boolean; signal?: AbortSignal; onRetry?: (attempt: number) => void } = {},
+  options: {
+    renewing?: boolean;
+    signal?: AbortSignal;
+    onRetry?: (attempt: number) => void;
+    retriesUsed?: number;
+  } = {},
 ) {
-  const retry = retryTransport(options.onRetry);
+  const retry = retryTransport(options.onRetry, options.retriesUsed);
   let record = session?.record;
   let cookie = session?.sdkCookie || "";
   const labels = new Map<string, string>();
@@ -128,6 +133,7 @@ export function connection(
       sdkCookie: cookie,
       record,
       end,
+      renewAt: session?.renewAt,
       allowed: session?.allowed,
       lowEffortModels: labels.size ? [...lowEffortModels] : session?.lowEffortModels,
     };
@@ -178,10 +184,25 @@ export async function advance(ticket: string, pending: boolean) {
   const end = pending ? Date.now() + lifetime : session.end;
   const next = sdk.snapshot(end);
   if (!next.record.tokensCipher) throw expired();
+  next.renewAt = Math.min(end, Date.now() + renewalPeriod);
   return {
     ticket: await seal(id, next),
     account: status.user?.email || "ChatGPT",
-    expires: Math.min(end, Date.now() + renewalPeriod),
+    expires: next.renewAt,
+    end,
+  };
+}
+
+// Read-only, so a dropped response can be retried without repeating a token exchange.
+// The caller renews under the cross-tab lock before using a stale session.
+export async function restore(ticket: string) {
+  const { session } = await unseal(ticket);
+  if (session.record.status !== "authenticated" || !session.record.tokensCipher) throw expired();
+  return {
+    ticket,
+    account: session.record.user?.email || "ChatGPT",
+    expires: session.renewAt ?? 0,
+    end: session.end,
   };
 }
 

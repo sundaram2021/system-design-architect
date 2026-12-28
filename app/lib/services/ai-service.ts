@@ -8,8 +8,9 @@ export async function designModel(
   selection: Selection,
   signal: AbortSignal,
   onRetry?: (attempt: number) => void,
+  retriesUsed = 0,
 ) {
-  const generate = await getModel(selection, signal, onRetry);
+  const generate = await getModel(selection, signal, onRetry, retriesUsed);
   // Every model call must provide its own output contract, including repair attempts.
   return async <T>(
     instructions: string,

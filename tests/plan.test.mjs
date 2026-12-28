@@ -184,6 +184,28 @@ test("account catalog, refresh rotation, session isolation and logout", async ()
   await auth("models", rotated, 401);
 });
 
+test("restore requires this browser, preserves the ten-hour deadline and respects logout", async () => {
+  const { auth, login, post } = tab();
+  const start = Date.now();
+  const session = await login();
+  const lifetime = 10 * 60 * 60 * 1000;
+  assert.ok(session.end >= start + lifetime && session.end <= Date.now() + lifetime);
+  const resumed = await auth("restore", session);
+  assert.deepEqual(resumed, session);
+  await tab().auth("restore", session, 401);
+  const catalog = await auth("models", resumed);
+  const res = await post("chatgpt", { action: "renew", ticket: catalog.ticket });
+  assert.equal(res.status, 200);
+  const maxAge = Number(/Max-Age=(\d+)/i.exec(res.headers.get("set-cookie"))?.[1]);
+  assert.ok(maxAge <= 36000 && maxAge >= 35970);
+  const renewed = await res.json();
+  assert.equal(renewed.end, session.end);
+  await auth("restore", session, 401);
+  assert.equal((await auth("restore", renewed)).ticket, renewed.ticket);
+  await auth("logout", renewed);
+  await auth("restore", renewed, 401);
+});
+
 test("selected model powers the full workflow and failures stop generation", async () => {
   const { auth, login, post } = tab();
   const { ticket } = await auth("models", await login());
@@ -227,7 +249,7 @@ test("the retry budget is bounded and upstream errors are kept private", async (
   const events = await design("test-permanent");
   assert.deepEqual(
     events.map((e) => e.type),
-    ["retry", "retry", "error"],
+    ["retry", "retry", "retry", "error"],
   );
   assert.equal(events.at(-1).status, 503);
   assert.doesNotMatch(JSON.stringify(events), /sensitive upstream detail/);
@@ -387,7 +409,7 @@ test("retry after a disconnect resumes on the other worker with the same answer"
   // The tab lost the stream after receiving a validated draft, before review.
   const { checkpoint } = stages[2];
   assert.doesNotMatch(checkpoint, /Invoices|Postgres|test-access|record store/i);
-  const retry = await stream("design", { messages, checkpoint });
+  const retry = await stream("design", { messages, checkpoint, retriesUsed: 1 });
   assert.equal(snapshots(retry).length, 1, "only the reviewer should run");
   assert.equal(retry.filter((e) => e.type === "research").length, 1);
   assert.equal(retry.filter((e) => e.type === "plan").length, 1);
@@ -425,7 +447,7 @@ test("interrupted reviews are never cached or converted to an approval", async (
   }
 });
 
-test("a checkpoint cannot carry work to another conversation or tab", async () => {
+test("a checkpoint cannot carry work to another conversation or login", async () => {
   const { stream } = await streamClient();
   const messages = [questionTurn("A")[0]];
   const [{ checkpoint }] = snapshots(await stream("design", { messages }));
@@ -459,6 +481,71 @@ test("a clear request can go directly to review without forced questions or rese
   assert.equal(events[1].state, "validating");
   assert.equal(events[3].review.status, "approved");
   assert.equal(events[3].status, "pending");
+});
+
+test("resuming a stream shares the remaining provider retry budget", async () => {
+  const { stream, post, selection } = await streamClient();
+  const messages = [{ id: "1", timestamp: 1, type: "user", content: "test-permanent" }];
+  const events = await stream("design", { messages, retriesUsed: 2 });
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ["retry", "error"],
+  );
+  assert.equal(events[0].attempt, 3);
+  assert.equal(events[1].resumable, false);
+  assert.equal((await post("design", { selection, messages, retriesUsed: 4 })).status, 400);
+});
+
+test("follow-ups update technology and replace connections even with an unchanged title", async () => {
+  const { stream } = await streamClient();
+  let previous;
+  async function diagram(content) {
+    const user = { type: "user", id: "u", timestamp: 2, content };
+    const events = await stream("design", {
+      phase: previous ? "follow_up" : "initial_design",
+      messages: previous ? [previous, user] : [user],
+    });
+    const proposal = events.find((e) => e.type === "plan");
+    assert.equal(proposal?.review.status, "approved");
+    previous = { ...proposal, id: "p", timestamp: 1 };
+    const result = await stream("canvas", {
+      plan: proposal.plan,
+      review: proposal.review.feedback,
+    });
+    return result.find((e) => e.type === "diagram").diagram;
+  }
+  const database = (graph) => graph.nodes.find((node) => node.id === "db").data.technologies;
+  const first = await diagram("simple-service");
+  assert.deepEqual(database(first), ["Postgres"]);
+  const renamed = await diagram("title only, rename only");
+  assert.equal(renamed.title, "Orders");
+  assert.deepEqual(renamed.nodes, first.nodes);
+  // A title-only first draft has to be corrected before it reaches review.
+  const edited = await diagram("Switch to MySQL (fixture: title only first draft)");
+  assert.deepEqual(database(edited), ["MySQL"]);
+  assert.deepEqual(
+    edited.edges.map((e) => e.label),
+    ["Read orders"],
+  );
+  const cached = await diagram("Switch to MySQL. Add Redis");
+  assert.equal(cached.title, edited.title);
+  assert.deepEqual(
+    cached.nodes.map((node) => node.id),
+    ["api", "cache", "db"],
+  );
+  assert.deepEqual(
+    cached.edges.map((e) => [e.source, e.target, e.label]),
+    [
+      ["api", "cache", "Read cached orders"],
+      ["cache", "db", "Cache miss"],
+    ],
+  );
+  const removed = await diagram("Switch to MySQL");
+  assert.equal(removed.nodes.length, 2);
+  assert.deepEqual(
+    removed.edges.map((e) => [e.source, e.target]),
+    [["api", "db"]],
+  );
 });
 
 test("a silent provider times out before the turn deadline", { timeout: 60000 }, async () => {

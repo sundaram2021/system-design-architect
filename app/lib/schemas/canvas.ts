@@ -5,13 +5,20 @@ const id = z.string().trim().min(1);
 export const CanvasNodeSchema = z.object({
   id,
   type: z.literal("architectureNode"),
-  data: z.object({ label: id, icon: id, nodeType: PlanComponentSchema.shape.type }),
+  data: z.object({
+    label: id,
+    icon: id,
+    nodeType: PlanComponentSchema.shape.type,
+    technologies: PlanComponentSchema.shape.technologies,
+    description: PlanComponentSchema.shape.description,
+  }),
   position: z.object({ x: z.number(), y: z.number() }),
 });
 export const CanvasEdgeSchema = z.object({
   id,
   source: id,
   target: id,
+  label: z.string(),
   animated: z.boolean().optional(),
 });
 

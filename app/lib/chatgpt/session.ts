@@ -9,6 +9,7 @@ export class PlanError extends Error {
   constructor(
     message: string,
     public status = 400,
+    public resumable = false,
   ) {
     super(message);
   }
@@ -54,6 +55,7 @@ export type Session = {
   sdkCookie: string;
   record: StoredSession;
   end: number;
+  renewAt?: number;
   allowed?: string[];
   lowEffortModels?: string[];
 };
@@ -62,7 +64,7 @@ function cookieName(id: string, origin: string) {
   return (origin.startsWith("https:") ? "__Host-" : "") + appId + "-" + id;
 }
 
-// One sealed SDK record per tab, plus an independent HttpOnly browser binding.
+// One sealed SDK record per browser sign-in, plus an independent HttpOnly browser binding.
 // A request can land on any worker of this build. No shared account store.
 export async function seal(id: string, session: Session, rotate = true) {
   const origin = sameSite(await headers());
@@ -83,7 +85,7 @@ export async function seal(id: string, session: Session, rotate = true) {
       secure: origin.startsWith("https:"),
       sameSite: "strict",
       path: "/",
-      ...(session.record.status === "pending" ? { maxAge: 600 } : {}),
+      maxAge: Math.max(0, Math.floor((session.end - Date.now()) / 1000)),
     });
   return id + "." + ticket;
 }

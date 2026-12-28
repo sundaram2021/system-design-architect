@@ -45,7 +45,7 @@ export const AgentBResponseSchema = z.discriminatedUnion("type", [
       purpose: text.optional(),
     }),
   }),
-  z.object({ type: z.literal("plan"), data: PlanSchema }),
+  z.object({ type: z.literal("plan"), data: PlanSchema, keepDiagram: z.boolean().optional() }),
   z.object({ type: z.literal("out_of_scope"), data: z.object({ message: text }) }),
 ]);
 

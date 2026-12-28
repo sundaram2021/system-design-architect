@@ -74,8 +74,7 @@ export function HeroSection({
                 aria-hidden="true"
                 className="mr-1 inline-block align-text-bottom text-accent"
               />
-              We don’t keep your account details or designs after this session. Refreshing clears
-              your work.
+              Stay signed in for up to 10 hours on this browser. Refreshing clears your design.
             </p>
             <p className="mt-2 text-xs text-zinc-400">Uses your ChatGPT plan’s Codex allowance.</p>
             {error && (

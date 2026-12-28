@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { maxRetries } from "../chatgpt/recovery";
 import { CanvasSchema } from "./canvas";
 import { AgentDReviewResponseSchema, PhaseSchema } from "./agent-responses";
 import {
@@ -22,6 +23,7 @@ const checkpoint = text.max(checkpointLimit);
 export const DesignRequestSchema = z.object({
   selection: SelectionSchema,
   checkpoint: checkpoint.optional(),
+  retriesUsed: z.number().int().min(0).max(maxRetries).optional(),
   messages: z
     .array(
       z.discriminatedUnion("type", [UserMessageSchema, QuestionMessageSchema, PlanMessageSchema]),
@@ -33,6 +35,7 @@ export const DesignRequestSchema = z.object({
 export const DiagramRequestSchema = z.object({
   selection: SelectionSchema,
   checkpoint: checkpoint.optional(),
+  retriesUsed: z.number().int().min(0).max(maxRetries).optional(),
   plan: PlanSchema,
   review: text.max(4000),
 });
@@ -46,7 +49,7 @@ const meta = { id: true, timestamp: true } as const;
 export const AgentStateSchema = z.enum(["thinking", "researching", "validating"]);
 export const ProgressSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("state"), state: AgentStateSchema }),
-  z.object({ type: z.literal("retry"), attempt: z.number().int().min(1).max(2) }),
+  z.object({ type: z.literal("retry"), attempt: z.number().int().min(1).max(maxRetries) }),
   z.object({ type: z.literal("done") }),
   SystemMessageSchema.omit(meta),
   ResearchMessageSchema.omit(meta),
@@ -56,7 +59,7 @@ export const ProgressSchema = z.discriminatedUnion("type", [
     review: AgentDReviewResponseSchema.extend({ status: z.literal("approved") }),
   }),
   AgentDReviewResponseSchema.extend({ type: z.literal("review") }),
-  ErrorMessageSchema.omit(meta),
+  ErrorMessageSchema.omit(meta).extend({ resumable: z.boolean().optional() }),
 ]);
 
 export const StreamEventSchema = z.discriminatedUnion("type", [

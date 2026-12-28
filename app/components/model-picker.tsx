@@ -105,16 +105,7 @@ export function ModelPicker({ close, disabled }: { close: () => void; disabled: 
         {refreshing ? (
           "Updating models…"
         ) : error ? (
-          <div className="flex items-center gap-2 text-orange-200">
-            <span>{error}</span>
-            <button
-              type="button"
-              className="ml-auto shrink-0 rounded-md bg-white/10 px-2 py-2 font-medium hover:bg-white/15"
-              onClick={() => void refresh()}
-            >
-              Retry
-            </button>
-          </div>
+          <span className="text-orange-200">{error}</span>
         ) : disabled ? (
           "You can switch models when this step finishes."
         ) : (

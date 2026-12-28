@@ -9,9 +9,18 @@ import { WorkspaceHeader } from "./workspace-header";
 import { HeroSection } from "./hero-section";
 
 function HomeContent() {
-  const { account, reconnect } = usePlan();
+  const { account, reconnect, restoring } = usePlan();
   const [sidebar, setSidebar] = useState(true);
-  const { canvasNodes, agentState, canvasVersion } = useArchitect();
+  const { canvasNodes, agentState } = useArchitect();
+  if (restoring)
+    return (
+      <main
+        role="status"
+        className="architect-grid grid h-dvh place-items-center text-sm text-zinc-400"
+      >
+        Opening your workspace…
+      </main>
+    );
   if (!account)
     return (
       <main className="architect-grid h-dvh">
@@ -35,7 +44,6 @@ function HomeContent() {
         <div className="relative min-w-0 flex-1 overflow-hidden">
           <CanvasArea
             state={canvasNodes.length ? 3 : agentState === "generating" ? 2 : 1}
-            canvasVersion={canvasVersion}
             onOpen={() => setSidebar(true)}
             sidebar={sidebar}
           />

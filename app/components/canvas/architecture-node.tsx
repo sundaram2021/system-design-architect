@@ -39,6 +39,8 @@ interface ArchitectureNodeData extends Record<string, unknown> {
     label: string;
     icon: string;
     nodeType: string;
+    technologies: string[];
+    description: string;
 }
 
 type ArchitectureNode = Node<ArchitectureNodeData>;
@@ -49,7 +51,7 @@ function ArchitectureNodeComponent({ data }: NodeProps<ArchitectureNode>) {
     const colorClass = typeColors[nodeData.nodeType] || typeColors.service;
 
     return (
-        <div className={`
+        <div title={nodeData.description} className={`
       relative px-6 py-4 min-w-[140px] max-w-[260px] break-words
       bg-gradient-to-br ${colorClass}
       border rounded-xl
@@ -72,6 +74,12 @@ function ArchitectureNodeComponent({ data }: NodeProps<ArchitectureNode>) {
                 <p className="text-xs text-foreground font-medium text-center leading-tight">
                     {nodeData.label}
                 </p>
+                {nodeData.technologies.length > 0 && (
+                    <p className="line-clamp-2 text-center text-[11px] leading-tight text-amber-100/90"
+                       title={nodeData.technologies.join(" · ")}>
+                        {nodeData.technologies.join(" · ")}
+                    </p>
+                )}
                 <p className="text-[8px] text-amber-400/60 uppercase tracking-widest">
                     {nodeData.nodeType}
                 </p>

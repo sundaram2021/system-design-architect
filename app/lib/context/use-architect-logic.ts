@@ -1,16 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePlan } from "../chatgpt/provider";
+import { usePlan, useLossWarning } from "../chatgpt/provider";
 import { SessionError } from "../chatgpt/browser";
 import type { Message, Plan, QuestionOption } from "../schemas/message";
-import type {
-  AgentState,
-  Progress,
-  CanvasNotice,
-  DesignRequest,
-  DiagramRequest,
-} from "../schemas/workflow";
+import type { AgentState, Progress, CanvasNotice } from "../schemas/workflow";
 import type { Canvas } from "../schemas/canvas";
-import { checkResponse, readProgress } from "./design-response";
+import { runWorkflow, type Job } from "./run-workflow";
 
 const welcome: Message = {
   id: "welcome",
@@ -20,23 +14,18 @@ const welcome: Message = {
     "What are we designing? Describe the system and who will use it. I’ll ask about any missing details before drawing the architecture.",
 };
 
-type Job =
-  | { route: "design"; data: Omit<DesignRequest, "selection"> }
-  | { route: "canvas"; data: Omit<DiagramRequest, "selection"> };
-type Problem = { route: Job["route"]; message: string; retryable: boolean };
-
 export function useArchitectLogic() {
   const { select, expire, refresh } = usePlan();
   const [messages, setMessages] = useState<Message[]>([welcome]);
+  useLossWarning(messages.length > 1);
   const [currentPlan, setPlan] = useState<Plan | null>(null);
   const [canvas, setCanvas] = useState<Canvas | null>(null);
   const [canvasVersion, bump] = useState(0);
   const [agentState, setAgentState] = useState<AgentState>("idle");
   const [followUp, setFollowUp] = useState(false);
-  const [problem, setProblem] = useState<Problem | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
   const [retryNotice, setRetryNotice] = useState("");
   const pending = useRef<AbortController | null>(null);
-  const failed = useRef<Job | null>(null);
 
   useEffect(
     () => () => {
@@ -48,8 +37,7 @@ export function useArchitectLogic() {
 
   const add = useCallback((event: Progress | CanvasNotice) => {
     if (event.type === "done") return;
-    if (event.type === "retry")
-      return setRetryNotice("Temporary failure. Retrying (" + event.attempt + "/2)…");
+    if (event.type === "retry") return setRetryNotice("Restoring the connection…");
     if (event.type === "state") {
       setRetryNotice("");
       return setAgentState(event.state);
@@ -65,27 +53,11 @@ export function useArchitectLogic() {
       const controller = new AbortController();
       const timeout = AbortSignal.timeout(170_000);
       const signal = AbortSignal.any([controller.signal, timeout]);
-      let checkpoint = job.data.checkpoint;
       pending.current = controller;
-      failed.current = null;
       setProblem(null);
       setAgentState(job.route === "canvas" ? "generating" : "thinking");
       try {
-        const selection = await select();
-        signal.throwIfAborted();
-        const response = await fetch("/api/" + job.route, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
-          cache: "no-store",
-          body: JSON.stringify({ ...job.data, selection }),
-          signal,
-        });
-        await checkResponse(response);
-        const result = await readProgress(response, job.route, (event) => {
-          if (signal.aborted) return;
-          if (event.type === "checkpoint") checkpoint = event.checkpoint;
-          else add(event);
-        });
+        const result = await runWorkflow(job, select, signal, add);
         signal.throwIfAborted();
         if (result.route === "design") {
           for (const event of result.messages) add(event);
@@ -102,20 +74,15 @@ export function useArchitectLogic() {
         if (status === 401) expire();
         if (status === 409) void refresh();
         const message = controller.signal.aborted
-          ? "Stopped. You can retry this step."
+          ? "Stopped."
           : timeout.aborted
             ? "This step timed out. Try again."
             : error instanceof SessionError
               ? error.message
               : !navigator.onLine
-                ? "You’re offline. Reconnect and retry this step."
-                : "Couldn’t reach the design server. Retry this step.";
-        const retryable = ![400, 403, 413].includes(status);
-        if (retryable) {
-          job.data.checkpoint = checkpoint;
-          failed.current = job;
-        }
-        setProblem({ route: job.route, message, retryable });
+                ? "You’re offline. Your design is still open."
+                : "The design server is unavailable. Your chat is still here.";
+        setProblem(message);
       } finally {
         if (pending.current === controller) {
           pending.current = null;
@@ -168,7 +135,6 @@ export function useArchitectLogic() {
   const reset = () => {
     pending.current?.abort();
     pending.current = null;
-    failed.current = null;
     setRetryNotice("");
     setProblem(null);
     setAgentState("idle");
@@ -194,7 +160,6 @@ export function useArchitectLogic() {
     reset,
     problem,
     retryNotice,
-    retry: () => (failed.current ? run(failed.current) : undefined),
     stop: () => pending.current?.abort(),
   };
 }

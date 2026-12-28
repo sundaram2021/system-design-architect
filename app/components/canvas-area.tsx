@@ -12,11 +12,10 @@ const CanvasElement = dynamic(() => import("./canvas-element").then((mod) => mod
 interface CanvasAreaProps {
   state: 1 | 2 | 3;
   sidebar: boolean;
-  canvasVersion: number;
   onOpen: () => void;
 }
 
-export function CanvasArea({ state, sidebar, canvasVersion, onOpen }: CanvasAreaProps) {
+export function CanvasArea({ state, sidebar, onOpen }: CanvasAreaProps) {
   return (
     <div className="relative w-full h-full">
       <AnimatePresence mode="wait">
@@ -54,7 +53,7 @@ export function CanvasArea({ state, sidebar, canvasVersion, onOpen }: CanvasArea
             transition={{ duration: 0.2, ease: "easeOut" }}
             className="w-full h-full"
           >
-            <CanvasElement key={canvasVersion} />
+            <CanvasElement />
           </motion.div>
         )}
       </AnimatePresence>

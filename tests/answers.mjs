@@ -51,7 +51,7 @@ export function answer({ instructions, input }) {
       feedback: "Flow is complete.",
     });
   if (instructions.includes("visual diagram generator"))
-    return JSON.stringify({ rows: [["api"], ["db"]] });
+    return JSON.stringify({ rows: JSON.parse(content).components.map(({ id }) => [id]) });
   if (instructions.includes("final architecture orchestrator")) {
     const report = JSON.parse(input[0].content);
     if (content.includes("invalid-layout")) {
@@ -64,6 +64,47 @@ export function answer({ instructions, input }) {
     return JSON.stringify({
       rows: report.proposedRows,
       summary: "The API stores records in Postgres.",
+    });
+  }
+  if (content.includes("Prior architecture:") && content.includes("title only")) {
+    const previous = JSON.parse(content.split("Prior architecture: ")[1].split("\n")[0]);
+    if (!content.includes("proposed diagram was unchanged") || !content.includes("Switch to MySQL"))
+      return JSON.stringify({
+        type: "plan",
+        keepDiagram: content.includes("rename only"),
+        data: { ...previous, title: "Orders" },
+      });
+  }
+  if (content.includes("Prior architecture:") && content.includes("Switch to MySQL")) {
+    const cache = content.includes("Add Redis");
+    return JSON.stringify({
+      type: "plan",
+      data: {
+        title: "Order service",
+        summary: cache ? "Read through a cache." : "Store orders in MySQL.",
+        components: [
+          { ...components[0], connections: [cache ? "cache" : "db"] },
+          ...(cache
+            ? [
+                {
+                  id: "cache",
+                  name: "Order cache",
+                  description: "Caches reads",
+                  type: "cache",
+                  technologies: ["Redis"],
+                  connections: ["db"],
+                },
+              ]
+            : []),
+          { ...components[1], technologies: ["MySQL"] },
+        ],
+        dataFlow: cache
+          ? [
+              { from: "api", to: "cache", description: "Read cached orders" },
+              { from: "cache", to: "db", description: "Cache miss" },
+            ]
+          : [{ from: "api", to: "db", description: "Read orders" }],
+      },
     });
   }
   if (content.includes("RESEARCH DATA") || content.includes("simple-service"))

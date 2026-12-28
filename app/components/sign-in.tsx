@@ -61,7 +61,8 @@ export function SignIn({ reconnect = false }: { reconnect?: boolean }) {
             </p>
             <p className="my-3">
               This server lists models and sends your prompts to OpenAI. Your password stays with
-              OpenAI. Continue only if you trust this site. Sign out to clear the session.
+              OpenAI. This browser remembers your sign-in for up to 10 hours. Sign out on shared
+              devices.
             </p>
             <button
               type="button"

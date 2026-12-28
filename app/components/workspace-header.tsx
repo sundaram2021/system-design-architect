@@ -15,18 +15,8 @@ import { ModelPicker } from "./model-picker";
 import { SignIn } from "./sign-in";
 
 export function WorkspaceHeader({ sidebar, toggle }: { sidebar: boolean; toggle: () => void }) {
-  const {
-    account,
-    model,
-    choices,
-    busy,
-    refreshing,
-    signOut,
-    error,
-    reconnect,
-    refresh,
-    refreshIfStale,
-  } = usePlan();
+  const { account, model, choices, busy, refreshing, signOut, error, reconnect, refreshIfStale } =
+    usePlan();
   const { isLoading } = useArchitect();
   const [panel, setPanel] = useState<"models" | "account" | null>(null);
   const controls = useRef<HTMLDivElement>(null);
@@ -129,8 +119,8 @@ export function WorkspaceHeader({ sidebar, toggle }: { sidebar: boolean; toggle:
             >
               <p className="truncate font-medium">{account}</p>
               <p className="my-3 text-xs leading-5 text-zinc-400">
-                This session uses your ChatGPT plan’s Codex allowance. Refreshing or signing out
-                clears the design.
+                Signed in for up to 10 hours. Refreshing clears the design. Sign out to disconnect
+                this browser.
               </p>
               <button
                 type="button"
@@ -153,16 +143,6 @@ export function WorkspaceHeader({ sidebar, toggle }: { sidebar: boolean; toggle:
           className="flex items-center justify-center gap-3 border-t border-orange-400/15 bg-orange-500/5 px-4 py-2 text-xs text-orange-200"
         >
           <span>{error}</span>
-          {!reconnect && (
-            <button
-              type="button"
-              disabled={refreshing}
-              className="shrink-0 font-semibold underline"
-              onClick={() => void refresh()}
-            >
-              Retry
-            </button>
-          )}
         </div>
       )}
     </header>

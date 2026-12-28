@@ -19,6 +19,7 @@ import {
   request,
   SessionError,
 } from "./browser";
+import { forgetLogin, remember, renewLogin, resumeLogin } from "./remember";
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : "Could not connect to ChatGPT.";
@@ -28,7 +29,10 @@ function usePlanSession() {
   const current = useRef<Account | null>(null);
   const pendingLogin = useRef<AbortController | null>(null);
   const renewing = useRef<Promise<Grant> | null>(null);
+  const [restoring, setRestoring] = useState(true);
+  const channel = useRef<BroadcastChannel | null>(null);
   const [account, setAccount] = useState("");
+  const [deadline, setDeadline] = useState(0);
   const [challenge, show] = useState<Challenge | null>(null);
   const [choices, setChoices] = useState<Choice[]>([]);
   const [model, updateModel] = useState("");
@@ -44,11 +48,14 @@ function usePlanSession() {
   const [refreshing, setRefreshing] = useState(false);
   const [reconnect, setReconnect] = useState(false);
   const expire = useCallback(() => {
+    const session = current.current;
+    if (session) void forgetLogin(session);
     current.current = null;
     loading.current = null;
     setRefreshing(false);
     setChoices([]);
     setModel("");
+    setDeadline(0);
     setReconnect(true);
     setError("Reconnect to continue. Your design is still in this tab.");
   }, [setModel]);
@@ -57,10 +64,12 @@ function usePlanSession() {
   const getTicket = useCallback(async () => {
     const session = current.current;
     if (!session) throw new Error("Sign in with ChatGPT first.");
+    if (session.end <= Date.now()) {
+      expire();
+      throw new SessionError("Your ChatGPT session ended. Sign in again.", 401);
+    }
     if (session.expires - Date.now() < 60_000) {
-      renewing.current ??= request<Grant>("renew", {
-        ticket: session.ticket,
-      })
+      renewing.current ??= renewLogin(session)
         .catch((error) => {
           if (current.current === session && error instanceof SessionError && error.status === 401)
             expire();
@@ -86,6 +95,7 @@ function usePlanSession() {
       const { models, ticket } = await loadModels(previous);
       if (session !== current.current || session.ticket !== previous) return;
       session.ticket = ticket;
+      void remember(session, previous);
       setChoices(models);
       const removed = Boolean(
         selected.current && !models.some((item) => item.slug === selected.current),
@@ -128,7 +138,81 @@ function usePlanSession() {
     }
   };
 
-  useLossWarning(Boolean(account));
+  const clear = useCallback(() => {
+    current.current = null;
+    renewing.current = null;
+    loading.current = null;
+    setChoices([]);
+    setModel("");
+    setRefreshing(false);
+    setReconnect(false);
+    setDeadline(0);
+    setAccount("");
+    setError("");
+    reset((id) => id + 1);
+  }, [setModel]);
+
+  useEffect(() => {
+    if (!deadline) return;
+    const timer = window.setTimeout(expire, Math.max(0, deadline - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [deadline, expire]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let events: BroadcastChannel | null = null;
+    try {
+      events = new BroadcastChannel("design-void-login");
+    } catch {
+      // Storage-restricted browsers can still use the active tab.
+    }
+    channel.current = events;
+    let restoring = false;
+    let version = 0;
+    if (events)
+      events.onmessage = ({ data }) => {
+        if (data !== "logout") return;
+        version++;
+        clear();
+      };
+    const restore = async () => {
+      if (restoring || current.current || pendingLogin.current) return;
+      restoring = true;
+      const started = version;
+      try {
+        const session = await resumeLogin(controller.signal);
+        if (
+          controller.signal.aborted ||
+          version !== started ||
+          !session ||
+          current.current ||
+          pendingLogin.current
+        )
+          return;
+        current.current = session;
+        latest.current = 0;
+        setDeadline(session.end);
+        setAccount(session.account);
+        setReconnect(false);
+        setRestoring(false);
+        await refresh();
+      } catch (err) {
+        if (!controller.signal.aborted && version === started && !current.current)
+          setError(message(err));
+      } finally {
+        restoring = false;
+        if (!controller.signal.aborted) setRestoring(false);
+      }
+    };
+    void restore();
+    window.addEventListener("online", restore);
+    return () => {
+      controller.abort();
+      events?.close();
+      channel.current = null;
+      window.removeEventListener("online", restore);
+    };
+  }, [clear, refresh]);
 
   const signIn = async () => {
     if (pendingLogin.current) return;
@@ -142,6 +226,9 @@ function usePlanSession() {
       setReconnect(false);
       latest.current = 0;
       current.current = session;
+      await remember(session);
+      if (current.current !== session) return;
+      setDeadline(session.end);
       setAccount(session.account);
       await refresh();
     } catch (err) {
@@ -163,22 +250,14 @@ function usePlanSession() {
   }, []);
 
   const signOut = async () => {
-    if (!window.confirm("Sign out and clear all work in this tab?")) return;
+    if (!window.confirm("Sign out on this browser and clear your open designs?")) return;
     const session = current.current;
-    current.current = null;
-    setChoices([]);
-    setModel("");
-    loading.current = null;
-    setRefreshing(false);
-    setReconnect(false);
-    setAccount("");
-    setError("");
-    reset((id) => id + 1);
+    clear();
+    channel.current?.postMessage("logout");
     if (!session) return;
     setBusy(true);
-    const result = await request<{ cleared: boolean }>("logout", {
-      ticket: session.ticket,
-    }).catch(() => null);
+    const ticket = await forgetLogin(session, true);
+    const result = await request<{ cleared: boolean }>("logout", { ticket }).catch(() => null);
     if (!result?.cleared)
       setError("Session cleared in this tab. The server could not confirm sign-out.");
     setBusy(false);
@@ -190,19 +269,12 @@ function usePlanSession() {
     document.addEventListener("visibilitychange", update);
     window.addEventListener("online", update);
     const interval = window.setInterval(update, 5 * 60_000);
-    const leave = () => {
-      const ticket = current.current?.ticket;
-      current.current = null;
-      if (ticket) void request("logout", { ticket }, true).catch(() => {});
-    };
     window.addEventListener("focus", update);
-    window.addEventListener("pagehide", leave);
     return () => {
       window.clearInterval(interval);
       document.removeEventListener("visibilitychange", update);
       window.removeEventListener("online", update);
       window.removeEventListener("focus", update);
-      window.removeEventListener("pagehide", leave);
     };
   }, [account, refreshIfStale]);
 
@@ -215,6 +287,7 @@ function usePlanSession() {
   const cancel = () => pendingLogin.current?.abort();
   return {
     account,
+    restoring,
     challenge,
     cancel,
     choices,
@@ -251,7 +324,7 @@ export function usePlan() {
   return value;
 }
 
-function useLossWarning(active: boolean) {
+export function useLossWarning(active: boolean) {
   useEffect(() => {
     if (!active) return;
     const warn = (event: BeforeUnloadEvent) => {

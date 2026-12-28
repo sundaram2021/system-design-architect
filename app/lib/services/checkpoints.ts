@@ -14,10 +14,12 @@ export async function resumableSteps(
   request: DesignRequest | DiagramRequest,
   publish: (checkpoint: string) => void,
 ): Promise<Step> {
-  // This runs after designModel authenticates the tab and checks the model.
-  // Renewal rotates the ticket but keeps the same tab id. A different tab,
+  // This runs after designModel authenticates the browser and checks the model.
+  // Renewal rotates the ticket but keeps the same login id. A different login,
   // conversation, approval or model must never inherit these results.
   const { selection, checkpoint, ...input } = request;
+  // A resumed request carries the same inputs with a smaller remaining budget.
+  delete input.retriesUsed;
   const key = createHash("sha256")
     .update("workflow:v1:" + serverSecret())
     .digest();

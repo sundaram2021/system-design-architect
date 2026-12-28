@@ -12,13 +12,15 @@ function failure(status?: number, code?: string | null) {
     case "subscription_sharing_route_not_supported":
       status = 403;
       break;
+    case "rate_limit_exceeded":
+    case "insufficient_quota":
     case "subscription_sharing_usage_limit_exceeded":
       status = 429;
       break;
     case "subscription_sharing_usage_unavailable":
     case "subscription_sharing_user_unavailable":
-      status = 503;
-      break;
+    case "server_error":
+      return new PlanError("ChatGPT is temporarily unavailable.", 503, true);
     case "subscription_sharing_invalid_user":
       status = 401;
       break;
@@ -48,6 +50,7 @@ export async function getModel(
   selection: Selection,
   signal: AbortSignal,
   onRetry?: (attempt: number) => void,
+  retriesUsed = 0,
 ) {
   const session = await readSession(selection?.ticket);
   const model = selection.model;
@@ -60,7 +63,7 @@ export async function getModel(
   const client = new OpenAI({
     // The SDK handles authorization in-process. No developer API key.
     apiKey: "session-proxy",
-    fetch: connection(session, { signal, onRetry }).proxy(),
+    fetch: connection(session, { signal, onRetry, retriesUsed }).proxy(),
     baseURL,
     organization: null,
     project: null,
@@ -97,7 +100,8 @@ export async function getModel(
         if (event.type === "response.output_text.delta") deltas += event.delta;
         if (event.type === "response.failed") throw failure(undefined, event.response.error?.code);
         if (event.type === "error") throw failure(undefined, event.code);
-        if (event.type === "response.incomplete") throw failure();
+        if (event.type === "response.incomplete")
+          throw new PlanError("ChatGPT returned an incomplete response.", 502, true);
         if (event.type === "response.completed") {
           const { output } = event.response;
           const text = (
@@ -112,7 +116,7 @@ export async function getModel(
           return text;
         }
       }
-      throw new PlanError("The response ended early. Retry this step to continue.", 502);
+      throw new PlanError("ChatGPT stopped responding before finishing this step.", 502, true);
     };
     // Abort the transport and release the caller even if a provider never
     // resolves its fetch or stops delivering events without closing the body.
@@ -123,11 +127,13 @@ export async function getModel(
       return await Promise.race([read(), cancelled.promise]);
     } catch (error) {
       if (callSignal.aborted || error instanceof OpenAI.APIConnectionTimeoutError)
-        throw failure(504);
+        throw new PlanError("ChatGPT took too long to respond.", 504, true);
       if (error instanceof OpenAI.APIConnectionError)
-        throw new PlanError("Couldn’t reach ChatGPT. Try this step again.", 502);
+        throw new PlanError("Couldn’t reach ChatGPT.", 502, true);
       if (error instanceof PlanError) throw error;
       if (error instanceof OpenAI.APIError) throw failure(error.status, error.code);
+      if (error instanceof TypeError)
+        throw new PlanError("The connection to ChatGPT was interrupted.", 502, true);
       throw failure();
     } finally {
       callSignal.removeEventListener("abort", abort);

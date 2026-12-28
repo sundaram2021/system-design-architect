@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { HiOutlineChatAlt2 } from "react-icons/hi";
-import { VscDebugStop, VscRefresh, VscWarning } from "react-icons/vsc";
+import { VscDebugStop, VscWarning } from "react-icons/vsc";
 import { usePlan } from "../lib/chatgpt/provider";
 import { ChatInput } from "./chat/chat-input";
 import { MessageList } from "./chat/message-list";
@@ -29,7 +29,6 @@ export function ChatSidebar({
     selectOption,
     approvePlan,
     problem,
-    retry,
     stop,
     retryNotice,
   } = useArchitect();
@@ -37,15 +36,11 @@ export function ChatSidebar({
   const reviewAttempts = useReviewAttempts(messages);
 
   // Show the first diagram being built on phones. Return to chat on failure or Stop.
-  async function showDiagram(run: typeof approvePlan | typeof retry) {
-    if (!canvasNodes.length) onDiagram(true);
-    const completed = await run();
-    onDiagram(Boolean(completed));
-  }
-
-  function handleApprove() {
+  async function handleApprove() {
     setShowPlanModal(false);
-    void showDiagram(approvePlan);
+    if (!canvasNodes.length) onDiagram(true);
+    const completed = await approvePlan();
+    onDiagram(Boolean(completed));
   }
 
   return (
@@ -60,7 +55,7 @@ export function ChatSidebar({
           <HiOutlineChatAlt2 className="text-xl text-accent" />
           <h2 className="text-sm font-semibold">AI Architect</h2>
           <span className="ml-auto text-xs text-zinc-400" title="Refreshing clears your design">
-            Session only
+            This tab only
           </span>
         </div>
         <MessageList
@@ -99,18 +94,8 @@ export function ChatSidebar({
           >
             <p className="flex gap-2">
               <VscWarning className="mt-0.5 shrink-0 text-accent" />
-              {problem.message}
+              {problem}
             </p>
-            {problem.retryable && (
-              <button
-                type="button"
-                disabled={!model}
-                onClick={() => (problem.route === "canvas" ? showDiagram(retry) : retry())}
-                className="mt-2 ml-5 flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-xs font-medium hover:bg-white/15 disabled:opacity-50"
-              >
-                <VscRefresh /> {problem.route === "canvas" ? "Retry diagram" : "Retry request"}
-              </button>
-            )}
           </div>
         )}
         <ChatInput isLoading={isLoading} disabled={!model} onSendMessage={sendMessage} />

@@ -32,6 +32,8 @@ ${plan.components
 ### DATA FLOW
 ${plan.dataFlow.map((f) => `- ${f.from} -> ${f.to} (${f.description})`).join("\n")}
 
+If a prior architecture is supplied, check that the components, technologies and flows implement the requested changes. Request changes if the draft only describes a structural change in its title or summary.
+
 Remember: Validate pragmatically. Do NOT demand unnecessary complexity. If the system is realistic and sound, APPROVE it.
 `;
 
@@ -43,7 +45,7 @@ Remember: Validate pragmatically. Do NOT demand unnecessary complexity. If the s
     if (parsed.success) return parsed.data;
   }
   throw new PlanError(
-    "The reviewer couldn’t validate the plan. Retry the request before continuing.",
+    "The reviewer couldn’t validate the plan. Please clarify your requirements.",
     502,
   );
 }

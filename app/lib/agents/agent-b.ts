@@ -1,3 +1,4 @@
+import type { Plan } from "../schemas/message";
 import { PlanError } from "../chatgpt/session";
 import { SYSTEM_DESIGN_GUARDRAILS } from "./prompts/guardrails";
 import { buildCanvas } from "../services/canvas-layout";
@@ -14,6 +15,17 @@ import {
   FinalDiagramSchema,
 } from "../schemas/agent-responses";
 import { buildConversationHistory, countQuestionsInConversation } from "./agent-b-context";
+
+// A new title, summary or ordering alone cannot implement a diagram edit.
+function diagramContent(plan: Plan) {
+  const nodes = plan.components
+    .map(({ id, name, type, technologies }) => JSON.stringify([id, name, type, technologies]))
+    .sort();
+  const edges = plan.dataFlow
+    .map(({ from, to, description }) => JSON.stringify([from, to, description]))
+    .sort();
+  return JSON.stringify([nodes, edges]);
+}
 
 export async function orchestrate(
   generate: DesignModel,
@@ -39,22 +51,43 @@ export async function orchestrate(
           : "No further questions. Make reasonable assumptions.",
         "Return a plan directly for a straightforward, well-specified design or change. Otherwise use research_needed for real technology decisions.",
       ].join(" ");
-  const prompt = `## CONVERSATION HISTORY\n${conversationHistory}\n\n## INSTRUCTION\n${instruction}\nAllowed types: ${validFormats.join(", ")}.`;
+  const prior = context.messages.findLast((message) => message.type === "plan")?.plan;
+  const change = prior
+    ? "Apply the latest request to the prior architecture. Return the full updated plan, preserving unaffected IDs. Update the components, technologies, connections and dataFlow. Include a data flow for each new link. If the user explicitly requests only a text change, set keepDiagram to true beside type."
+    : "";
+  const prompt = `## CONVERSATION HISTORY\n${conversationHistory}\n\n## INSTRUCTION\n${instruction}\n${change}\nAllowed types: ${validFormats.join(", ")}.`;
 
-  for (const input of [prompt, `${prompt}\nReturn only valid JSON for: ${validFormats}.`]) {
+  let attemptPrompt = prompt;
+  for (let attempt = 0; attempt < 2; attempt++) {
     const parsed = await generate(
       AGENT_B_SYSTEM_PROMPT,
-      input,
+      attemptPrompt,
       AgentBResponseSchema,
       drafting ? "medium" : "low",
     );
-    if (!parsed.success || !validFormats.includes(parsed.data.type)) continue;
+    if (!parsed.success || !validFormats.includes(parsed.data.type)) {
+      attemptPrompt = prompt + "\nReturn only valid JSON for: " + validFormats;
+      continue;
+    }
+    if (
+      prior &&
+      parsed.data.type === "plan" &&
+      !parsed.data.keepDiagram &&
+      diagramContent(prior) === diagramContent(parsed.data.data)
+    ) {
+      attemptPrompt =
+        prompt +
+        "\nThe proposed diagram was unchanged. Apply the requested edit to its nodes or flows. Use keepDiagram only for an explicit text-only request.";
+      if (attempt)
+        throw new PlanError(
+          "The proposed diagram was unchanged. Please specify which component or flow to change.",
+          422,
+        );
+      continue;
+    }
     return parsed.data;
   }
-  throw new PlanError(
-    "The architect returned an invalid plan. Retry or simplify the request.",
-    502,
-  );
+  throw new PlanError("The architect returned an invalid plan. Please simplify the request.", 502);
 }
 
 export async function finalizeDiagram(generate: DesignModel, input: FinalReviewInput) {
@@ -78,7 +111,7 @@ through the final architecture and one important design tradeoff.`;
     if (result.success) return buildCanvas({ plan: report.plan, layout: result.data });
   }
   throw new PlanError(
-    "The diagram was missing approved components. Retry with the same plan.",
+    "The diagram was missing approved components. The approved plan is still available.",
     502,
   );
 }

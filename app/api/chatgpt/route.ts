@@ -1,4 +1,4 @@
-import { advance, beginDevice, connection, disconnect } from "@/app/lib/chatgpt/device";
+import { advance, beginDevice, connection, disconnect, restore } from "@/app/lib/chatgpt/device";
 import { sameSite, PlanError, readSession, seal } from "@/app/lib/chatgpt/session";
 
 function json(data: unknown, status = 200) {
@@ -15,6 +15,8 @@ export async function POST(request: Request) {
         return json(await beginDevice());
       case "poll":
         return json(await advance(body.transaction, true));
+      case "restore":
+        return json(await restore(body.ticket));
       case "renew":
         return json(await advance(body.ticket, false));
       case "cancel":

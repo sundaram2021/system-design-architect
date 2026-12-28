@@ -1,9 +1,10 @@
+import { retryAfter, transient } from "../chatgpt/recovery";
 import { SessionError } from "../chatgpt/browser";
 import type { Canvas } from "../schemas/canvas";
 import type { Progress, StreamEvent } from "../schemas/workflow";
 
 const interrupted = () =>
-  new SessionError("The response ended early. Retry this step to continue.", 502);
+  new SessionError("The connection ended before this step finished.", 502, true);
 
 export async function checkResponse(response: Response) {
   if (response.ok) return;
@@ -17,15 +18,18 @@ export async function checkResponse(response: Response) {
           ? "Too many requests. Wait a moment before retrying."
           : "The server couldn’t complete this step. Try again.",
     response.status,
+    transient.has(response.status),
+    retryAfter(response.headers.get("retry-after")),
   );
 }
 
 // A checkpoint is safe to keep mid-turn. Visible content stays provisional
-// until the matching terminal event, including when the user clicks Retry.
+// until the matching terminal event, even across automatic reconnects.
 export async function readProgress(
   response: Response,
   route: "design" | "canvas",
   onEvent: (event: Extract<StreamEvent, { type: "state" | "retry" | "checkpoint" }>) => void,
+  heartbeat: () => void,
 ) {
   if (!response.body || !response.headers.get("content-type")?.includes("application/x-ndjson"))
     throw interrupted();
@@ -38,6 +42,7 @@ export async function readProgress(
   try {
     while (true) {
       const { done, value } = await reader.read();
+      heartbeat();
       if (done) throw interrupted();
       const lines = (pending + decoder.decode(value, { stream: true })).split("\n");
       pending = lines.pop() || "";
@@ -48,7 +53,7 @@ export async function readProgress(
         const event = parsed.data;
         switch (event.type) {
           case "error":
-            throw new SessionError(event.message, event.status || 502);
+            throw new SessionError(event.message, event.status || 502, event.resumable);
           case "state":
           case "retry":
           case "checkpoint":

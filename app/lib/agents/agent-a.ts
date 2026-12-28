@@ -34,7 +34,7 @@ export async function performResearch(
       return AgentAResearchResultSchema.parse({ ...parsed.data, sources: search.sources });
   }
   throw new PlanError(
-    "The research response was incomplete. Retry this request or choose another model.",
+    "The research response was incomplete. Choose another model.",
     502,
   );
 }

@@ -1,16 +1,21 @@
 export class SessionError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  constructor(
+    message: string,
+    status: number,
+    public resumable = false,
+    public delay = 0,
+  ) {
     super(message);
     this.status = status;
   }
 }
 
-export type Grant = { ticket: string; expires: number };
+export type Grant = { ticket: string; expires: number; end: number };
 export type Account = Grant & { account: string };
 
 export async function request<T>(action: string, data: object = {}, keepalive = false): Promise<T> {
-  const timeout = AbortSignal.timeout(22_000);
+  const timeout = AbortSignal.timeout(action === "restore" ? 4_000 : 22_000);
   try {
     const response = await fetch("/api/chatgpt", {
       method: "POST",
@@ -52,7 +57,7 @@ export async function loadModels(ticket: string) {
 export type Challenge = { code: string; url: string; end: number };
 type Poll = { transaction: string; interval: number };
 
-function wait(ms: number, signal: AbortSignal) {
+export function wait(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve, reject) => {
     signal.throwIfAborted();
     const timer = window.setTimeout(() => {

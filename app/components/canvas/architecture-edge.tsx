@@ -11,9 +11,10 @@ function ArchitectureEdgeComponent({
     sourcePosition,
     targetPosition,
     style = {},
+    label,
     markerEnd
 }: EdgeProps) {
-    const [edgePath] = getSmoothStepPath({
+    const [edgePath, labelX, labelY] = getSmoothStepPath({
         sourceX,
         sourceY,
         sourcePosition,
@@ -36,6 +37,13 @@ function ArchitectureEdgeComponent({
             <BaseEdge
                 path={edgePath}
                 markerEnd={markerEnd}
+                label={label}
+                labelX={labelX}
+                labelY={labelY}
+                labelStyle={{ fill: "#fcd6ac", fontSize: 10 }}
+                labelBgStyle={{ fill: "#17120e", fillOpacity: 0.96 }}
+                labelBgPadding={[6, 3]}
+                labelBgBorderRadius={4}
                 style={{
                     ...style,
                     stroke: "rgba(245, 158, 11, 0.6)",

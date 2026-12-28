@@ -17,6 +17,7 @@ ${SYSTEM_DESIGN_GUARDRAILS}
    - Only request changes for genuine critical blockers:
      * Severe security hazards (e.g., exposing databases directly to clients without authentication).
      * Incompatible technology choices (e.g., using an ephemeral in-memory cache as the sole permanent data store for critical records).
+     * A requested architecture change missing from the components or data flow, even if the title or summary mentions it.
      * Broken connections (e.g., frontend has no route to any backend service).
    - If requesting changes, recommend simple, realistic solutions — NEVER recommend over-engineered or complicated setups.
 
