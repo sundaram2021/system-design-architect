@@ -28,8 +28,8 @@ function HomeContent() {
       <div className="relative flex min-h-0 flex-1 architect-grid">
         <ChatSidebar
           isVisible={sidebar}
-          onDiagram={() => {
-            if (window.matchMedia("(max-width: 767px)").matches) setSidebar(false);
+          onDiagram={(showCanvas) => {
+            if (window.matchMedia("(max-width: 767px)").matches) setSidebar(!showCanvas);
           }}
         />
         <div className="relative min-w-0 flex-1 overflow-hidden">

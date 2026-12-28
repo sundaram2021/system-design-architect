@@ -15,10 +15,11 @@ export function ChatSidebar({
   onDiagram,
 }: {
   isVisible: boolean;
-  onDiagram: () => void;
+  onDiagram: (showCanvas: boolean) => void;
 }) {
   const [showPlanModal, setShowPlanModal] = useState(false);
   const {
+    canvasNodes,
     messages,
     currentPlan,
     agentState,
@@ -35,9 +36,16 @@ export function ChatSidebar({
   const { model } = usePlan();
   const reviewAttempts = useReviewAttempts(messages);
 
-  async function handleApprove() {
+  // Show the first diagram being built on phones. Return to chat on failure or Stop.
+  async function showDiagram(run: typeof approvePlan | typeof retry) {
+    if (!canvasNodes.length) onDiagram(true);
+    const completed = await run();
+    onDiagram(Boolean(completed));
+  }
+
+  function handleApprove() {
     setShowPlanModal(false);
-    if (await approvePlan()) onDiagram();
+    void showDiagram(approvePlan);
   }
 
   return (
@@ -97,9 +105,7 @@ export function ChatSidebar({
               <button
                 type="button"
                 disabled={!model}
-                onClick={async () => {
-                  if (await retry()) onDiagram();
-                }}
+                onClick={() => (problem.route === "canvas" ? showDiagram(retry) : retry())}
                 className="mt-2 ml-5 flex items-center gap-2 rounded-lg bg-white/10 px-3 py-2 text-xs font-medium hover:bg-white/15 disabled:opacity-50"
               >
                 <VscRefresh /> {problem.route === "canvas" ? "Retry diagram" : "Retry request"}
