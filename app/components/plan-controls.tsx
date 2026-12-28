@@ -1,22 +1,11 @@
 "use client";
 
 import { VscLock, VscRefresh, VscSignOut } from "react-icons/vsc";
+import { SignIn } from "./sign-in";
 import { usePlan } from "../lib/chatgpt/provider";
 
 export function PlanControls({ disabled = false }: { disabled?: boolean }) {
-  const {
-    account,
-    registration,
-    cancel,
-    model,
-    choices,
-    setModel,
-    busy,
-    error,
-    signIn,
-    signOut,
-    refresh,
-  } = usePlan();
+  const { account, model, choices, setModel, busy, error, signOut, refresh } = usePlan();
   return (
     <div className="w-full space-y-2 text-xs text-foreground/60">
       {account ? (
@@ -62,15 +51,7 @@ export function PlanControls({ disabled = false }: { disabled?: boolean }) {
           </div>
         </>
       ) : (
-        <button
-          data-oai-siwc-button=""
-          aria-describedby="chatgpt-privacy"
-          onClick={signIn}
-          disabled={busy}
-          className="w-full py-3 px-4 text-sm bg-foreground text-background rounded-lg font-semibold hover:bg-white disabled:opacity-60"
-        >
-          {busy ? "Connecting…" : "Continue with ChatGPT"}
-        </button>
+        <SignIn className="w-full py-3 px-4 text-sm bg-foreground text-background rounded-lg font-semibold hover:bg-white disabled:opacity-60" />
       )}
       {!account && (
         <p
@@ -81,26 +62,12 @@ export function PlanControls({ disabled = false }: { disabled?: boolean }) {
             aria-hidden="true"
             className="mr-1 inline-block align-text-bottom text-sm text-accent"
           />
-          We don’t save your ChatGPT account details or designs.
+          We don’t keep your account details or designs after this session.
         </p>
       )}
       <p className="text-balance text-center text-xs leading-relaxed">
-        Uses your ChatGPT plan. Refreshing clears your design.
+        Uses your ChatGPT plan’s Codex allowance. Refreshing clears your design.
       </p>
-      {busy && !account && (
-        <button type="button" className="w-full text-center underline" onClick={cancel}>
-          Cancel
-        </button>
-      )}
-      {registration && (
-        <details className="text-left text-xs">
-          <summary className="cursor-pointer">Local sign-in details</summary>
-          <p className="mt-1 break-all">
-            To reuse this registration on this computer, set{" "}
-            <code>CHATGPT_LOCAL_CLIENT_ID={registration}</code> in .env.local.
-          </p>
-        </details>
-      )}
       {error && (
         <p role="alert" className="text-center text-orange-300">
           {error}

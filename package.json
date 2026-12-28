@@ -3,15 +3,15 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "setup:chatgpt": "node scripts/setup-chatgpt.mjs",
     "test": "node --test tests/plan.test.mjs",
-    "dev": "next dev",
-    "build": "next build",
+    "dev": "node scripts/prepare-session.mjs && next dev",
+    "build": "node scripts/prepare-session.mjs && next build",
     "start": "next start",
     "lint": "eslint"
   },
   "dependencies": {
     "@langchain/core": "^1.5.7",
+    "@opencoredev/loginwithchatgpt-server": "0.3.0",
     "@xyflow/react": "^12.10.0",
     "clsx": "^2.1.1",
     "framer-motion": "^12.28.1",
