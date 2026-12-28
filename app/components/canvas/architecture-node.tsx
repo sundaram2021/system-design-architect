@@ -50,7 +50,7 @@ function ArchitectureNodeComponent({ data }: NodeProps<ArchitectureNode>) {
 
     return (
         <div className={`
-      relative px-6 py-4 min-w-[140px]
+      relative px-6 py-4 min-w-[140px] max-w-[260px] break-words
       bg-gradient-to-br ${colorClass}
       border rounded-xl
       shadow-lg shadow-amber-500/5

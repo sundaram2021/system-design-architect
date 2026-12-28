@@ -1,147 +1,99 @@
-# AI Architect
+# System Design Architect
 
-An intelligent, multi-agent system that designs realistic and robust system architectures through structured AI collaboration. Describe your project requirements, and four specialized agents powered by Anthropic's **`claude-haiku-5-5`** will research, orchestrate, validate, and visualize your technical architecture.
+Turn a short system description into a reviewed architecture plan and an interactive diagram. Answer any follow-up questions, inspect the review and any research, then approve the plan. Drag components to refine the layout and export the diagram as a PNG.
 
-[![Demo](https://img.shields.io/badge/Watch%20Demo-Loom-625DF5)](https://www.loom.com/share/2a933a20458d4ff9a21944f3443e6653)
-<img width="1379" height="871" alt="System Design Architect Architecture" src="https://github.com/user-attachments/assets/1231094a-d907-4132-be16-76dde202b77c" />
+## Quick start
 
----
+Use Node.js 22 or later and npm.
 
-## Multi-Agent Architecture
-
-The system coordinates four specialized agents, all unified under Anthropic Claude Haiku 5.5:
-
-```
-               ┌────────────────────────────────────────────────────────┐
-               │                      User Input                        │
-               └──────────────────────────┬─────────────────────────────┘
-                                          │
-                                          ▼
-                         ┌─────────────────────────────────┐
-                         │      Agent B (Orchestrator)     │
-                         │      "claude-haiku-5-5"         │
-                         └──────────────┬──────────────────┘
-                                        │
-             ┌──────────────────────────┼──────────────────────────┐
-             ▼                          ▼                          ▼
-  ┌───────────────────────┐  ┌───────────────────────┐  ┌───────────────────────┐
-  │   Agent A (Research)  │  │   Agent D (Validator) │  │    Agent C (Canvas)   │
-  │   "claude-haiku-5-5"  │  │   "claude-haiku-5-5"  │  │   "claude-haiku-5-5"  │
-  │   + Exa Web Search    │  │   Pragmatic Review    │  │   Interactive Graph   │
-  └───────────────────────┘  └───────────────────────┘  └───────────────────────┘
+```sh
+npm ci
+npm run dev
 ```
 
-### Agent Roles & Collaboration
+Open [localhost:3000](http://localhost:3000). ChatGPT sign-in needs no manual client ID, callback URL, site address or secret. To use live web research, optionally set `EXA_API_KEY` in `.env.local`. Exa is billed separately.
 
-- **Agent B (Architect / Orchestrator)**: Gathers functional requirements (4–5 targeted questions for new designs, 1–5 for follow-ups), triggers technology research, applies validator feedback, and constructs the core architectural plan.
-- **Agent A (Technical Researcher)**: Investigates modern, production-proven technologies using Exa Search and Claude Haiku with automatic fallback to internal architectural knowledge.
-- **Agent D (The Principal Architect / Validator)**: Validates proposed architectures with a pragmatic, realistic philosophy (KISS principle). It rejects unnecessary over-engineering and approves sound designs while intercepting genuine security flaws or broken flows.
-- **Agent C (Canvas Diagram Generator)**: Converts validated architectural plans into interactive visual node graphs with hierarchical positioning (external, gateway, backend/queue, database/cache) for React Flow.
+1. Choose **Continue with ChatGPT** and read the consent notice. This app uses the third-party [OpenCore SDK](https://loginwithchatgpt.dev/docs/concepts/security) and the same Codex device flow as [ChessGPT](https://github.com/sundaram2021/chess-gpt).
+2. Select **Copy** next to the one-time code. If the browser blocks clipboard access, use its Copy command on the selected text. Enter the code only at **auth.openai.com**. Keep the app tab open and never share the code.
+3. OpenAI may display **Codex CLI**. Only approve a deployment you trust. The server can list models and make requests using your account’s Codex allowance. Device login may need to be enabled in ChatGPT security settings.
+4. Pick a model in the top bar. Start with your own idea or choose a starter to fill the input. Nothing is sent until you submit.
+5. Review the proposed components and flows. Select **Approve & Generate Diagram** to render the design. On phones, use the panel button in the top bar to return to the chat.
 
----
+## Models and usage
 
-## Key Features & Guardrails
+The catalog comes from the connected account. The app keeps provider ordering, hides unavailable entries and removes duplicate IDs. It starts with the first visible model. A new model appears when the provider exposes it through this catalog. There is no hardcoded model list or developer API key fallback.
 
-- **Unified Claude Haiku 5.5 Engine**: All agents operate on Anthropic's `claude-haiku-5-5` via the `@anthropic-ai/sdk`.
-- **System Design Guardrails**: Hardened prompts restrict agent scope exclusively to technical system architecture, with zero tolerance for malware, exploit creation, or non-architecture tasks.
-- **Realistic & Uncomplicated Architecture**: Discourages premature over-engineering (e.g. premature multi-region clusters or sprawling microservices), favoring production-practical stacks (3–6 cohesive components).
-- **Interactive Visual Canvas**: Automatically generated React Flow graph with custom node types, icons, animated data flows, and PNG export.
-- **Resilient Fallbacks**: Safe JSON boundary extraction (`json-parser.ts`), exponential backoff retries, and diagram node-integrity verification.
+- Search by name or ID in longer lists. Use the arrow keys and Enter to select a model, or Escape to dismiss the picker.
+- The app checks for updates on sign-in, every five minutes while visible, and when returning to the tab or opening the picker after a minute. The refresh button fetches immediately. Concurrent refreshes share one request.
+- A temporary refresh failure keeps the last usable list. If a successful refresh removes your selection, choose a replacement before continuing. The server checks selections against the account’s signed session.
+- All agents in one request use the same model. Each model call can consume quota, including validation, revisions and retries. Account eligibility, available models and limits depend on the provider and workspace. The SDK integration is separate from [OpenAI’s partner website sign-in](https://developers.openai.com/siwc/website).
 
----
+## Workflow
 
-## Tech Stack
+The architect coordinates specialist tasks with LangChain runnables and the OpenAI Responses SDK. A clear request can go straight to a draft and independent review. For missing requirements the architect can ask up to two questions for a new design or one for a follow-up. Both the architect and reviewer see the original choices so answers like “All of the above” keep their meaning.
 
-- **Framework**: Next.js 16 (App Router) & React 19
-- **AI SDK**: Official Anthropic SDK (`@anthropic-ai/sdk`)
-- **LLM Model**: `claude-haiku-5-5` across all agents
-- **Web Search**: Exa Search API (`api.exa.ai`)
-- **Diagrams & Visuals**: React Flow (`@xyflow/react`)
-- **Styling**: Tailwind CSS 4 + Framer Motion
-- **Validation**: Zod schema validation
+When the selected model advertises low reasoning effort, the app requests it for the initial decision, research summaries and layout proposal. Drafting after research, revisions, independent review and final diagram checks use the SDK default. The app keeps your chosen model throughout the turn.
 
----
-
-## Getting Started
-
-### Prerequisites
-
-- Node.js 18+ (tested on Node 20 & 24)
-- [Anthropic API Key](https://console.anthropic.com/)
-- [Exa Search API Key](https://exa.ai) (optional, for web research)
-
-### Setup
-
-1. **Clone the repository**:
-   ```bash
-   git clone https://github.com/sundaram2021/system-design-architect.git
-   cd system-design-architect
-   ```
-
-2. **Install dependencies**:
-   ```bash
-   npm install
-   ```
-
-3. **Configure environment variables**:
-   Create a `.env.local` file:
-   ```bash
-   cp .env.example .env.local
-   ```
-   Add your keys:
-   ```env
-   ANTHROPIC_API_KEY=your_anthropic_api_key
-   ANTHROPIC_MODEL=claude-haiku-5-5
-   EXA_API_KEY=your_exa_api_key
-   ```
-
-4. **Run the development server**:
-   ```bash
-   npm run dev
-   ```
-   Open [http://localhost:3000](http://localhost:3000) in your browser.
-
-5. **Build and Test**:
-   ```bash
-   npm run build
-   node scripts/test-agents.mjs
-   ```
-
----
-
-## Project Structure
-
-```
-app/
-├── actions.ts                  # Next.js Server Actions for agent execution
-├── lib/
-│   ├── agents/
-│   │   ├── agent-a.ts          # Agent A (Technical Researcher)
-│   │   ├── agent-b.ts          # Agent B (Architect / Orchestrator)
-│   │   ├── agent-b-context.ts  # Conversation context builder
-│   │   ├── agent-c.ts          # Agent C (Canvas Diagram Generator)
-│   │   ├── agent-d.ts          # Agent D (Pragmatic Validator)
-│   │   ├── prompts/            # Modular agent prompts & guardrails
-│   │   │   ├── guardrails.ts   # Universal system design boundaries
-│   │   │   ├── agent-a-prompt.ts
-│   │   │   ├── agent-b-prompt.ts
-│   │   │   ├── agent-c-prompt.ts
-│   │   │   └── agent-d-prompt.ts
-│   │   └── prompts.ts          # Prompt exports barrel
-│   ├── services/
-│   │   ├── anthropic-client.ts # Anthropic SDK client & retry logic
-│   │   ├── ai-service.ts       # Agent AI service interface
-│   │   ├── json-parser.ts      # Resilient JSON extractor & parser
-│   │   └── exa-service.ts      # Exa search integration
-│   ├── schemas/                # Zod schemas for agents and canvas
-│   └── context/                # React state management
-└── components/                 # UI components (Canvas, Chat, Modals)
+```mermaid
+flowchart TD
+  U[Requirements] --> A[Architect]
+  A -->|Missing details| U
+  A -->|Up to three topics| R[Parallel researchers]
+  R -->|Findings| A
+  A -->|Draft| V[Reviewer]
+  V -->|One revision| A
+  V -->|Reviewed plan| P[User approval]
+  P --> D[Diagram specialist]
+  D -->|Proposed rows| F[Architect final review]
+  V -->|Review feedback| F
+  F --> C[Interactive diagram and explanation]
 ```
 
----
+The optional search tool has a six-second timeout. When search fails or its results are invalid, researchers use model knowledge without citing those results. The reviewer can request one revision. A second rejection leaves the feedback available for refinement. An invalid review cannot approve a plan.
 
-## Coding Standards
+### Zod validation
 
-- **SOLID & DRY**: Single-responsibility services, modular prompt definitions, and shared JSON sanitization utilities.
-- **Strict File Limit**: Every codebase file is strictly maintained under 200 lines for maximum maintainability.
-- **Type Safety**: End-to-end typed contracts with Zod validation.
+Agent and tool boundaries use Zod schemas and inferred TypeScript types. The model wrapper requires an output schema for every call, including repair attempts. JSON is untrusted until it passes validation.
+
+| Boundary | Checks |
+| --- | --- |
+| [Design workflow](app/lib/schemas/workflow.ts) | Requests, model selections, catalog responses, prompts and streamed progress events |
+| [Agents](app/lib/schemas/agent-responses.ts) | Architect decisions, researcher inputs and findings, reviewer reports, proposed rows and final layouts |
+| [Search](app/lib/services/exa-service.ts) | Search arguments, provider request and response, HTTP or HTTPS source links and returned snippets |
+| [Plans](app/lib/schemas/message.ts) | Components, unique IDs, allowed types, connections and data flow references |
+| [Canvas](app/lib/schemas/canvas.ts) | Node positions, unique IDs and edge endpoints |
+
+The orchestrator checks that each approved component appears exactly once. Invalid specialist rows are discarded so the orchestrator can rebuild them from the plan. A final layout that still fails validation never replaces a working diagram.
+
+## Failure recovery
+
+- **Temporary failures.** A catalog request, design turn or diagram request can retry up to twice across its model calls. A turn shares the budget across parallel agents. Backoff includes jitter and respects short `Retry-After` delays. Network failures before a response and HTTP 408, 500, 502, 503 and 504 are eligible.
+- **No automatic replay.** Sign-in, token exchange, cancellation, permission errors, quota limits and interrupted generation streams are excluded. Retry delays above four seconds are left for manual recovery. A completed but malformed model answer can trigger one schema repair attempt.
+- **Retry request** and **Retry diagram** pick up from the latest completed step received by this tab. For example, a dropped review can reuse the research and draft. A dropped diagram can reuse the layout. Partial model responses never count as completed work. The chat and canvas update only after a complete result. **Stop** cancels pending work. An already processed call may still consume quota.
+- **Recovery across workers.** Each checkpoint is encrypted, expires after 30 minutes and is tied to the tab session, model and exact request. The tab keeps it only in memory while work is pending or retryable. Switching models or signing in again starts a fresh run. A missing, invalid or expired checkpoint also starts over. Snapshots above 256 KiB are skipped.
+- **Slow responses.** The browser requests a stream for both design and canvas. The server sends a blank line immediately after validating access and every eight seconds during generation. A model call times out after 45 seconds without a provider event or 120 seconds total. Proxies should pass through streaming responses without buffering.
+- **Reconnect** restores access after session expiry while the design stays in the open tab. The profile button contains **Sign out**. Refreshing the page, closing it or signing out clears the design. Browsers control reload warnings and may suppress them on mobile.
+
+## Deployment and privacy
+
+```sh
+npm run build
+npm start
+```
+
+- Use the package scripts. They generate a private `.chatgpt-session-key` shared by the server functions of that build. Never serve it publicly or commit it. A new build invalidates prior sessions unless you supply a stable random `LWC_SECRET` unique to this app.
+- Serve over HTTPS and preserve the original host and origin headers. Local development also supports HTTP on loopback. Design and canvas routes request a 180-second function limit and use a 155-second work deadline. Hosting limits can end requests sooner.
+- The tab holds the design and an encrypted session ticket in memory. A separate HttpOnly cookie binds the ticket to the browser. Sessions last up to eight hours. There is no database, saved design history or browser storage for your work.
+- Prompts pass through the app server. Model calls set `store: false`. Providers have their own data policies. Keep request bodies, codes, cookies and authorization headers out of logs. Leave LangSmith tracing disabled.
+- Review the provider’s terms before public deployment. The SDK rate limit is per worker. Use hosting-level limits to coordinate traffic across instances.
+
+## Checks
+
+```sh
+npx tsc --noEmit
+npm run lint
+npm run build
+npm test
+```
+
+Integration tests alternate requests between two production servers with simulated OpenAI and Exa responses. They cover consent, session renewal and isolation, model discovery, agent handoffs, malformed output, interrupted streams, keepalives, cross-worker recovery, checkpoint isolation and retry limits. Live account eligibility, quota accounting and provider latency need separate verification.

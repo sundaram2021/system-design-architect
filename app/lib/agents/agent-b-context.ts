@@ -1,18 +1,10 @@
 import type { Message } from "../schemas/message";
-import type { AgentAResearchResult } from "../schemas/agent-responses";
-
-export interface ConversationContext {
-  messages: Message[];
-  researchResults?: AgentAResearchResult[];
-  researchAttemptCount?: number;
-  questionAnswers?: { questionId: string; answer: string | string[] }[];
-}
+import type { ConversationContext } from "../schemas/agent-responses";
 
 export function extractCurrentConversation(messages: Message[]): Message[] {
-  const lastUserMessageIndex = messages
-    .map((m, i) => ({ m, i }))
-    .filter(({ m }) => m.type === "user")
-    .pop()?.i ?? 0;
+  let lastUserMessageIndex = messages.length - 1;
+  while (lastUserMessageIndex > 0 && messages[lastUserMessageIndex].type !== "user")
+    lastUserMessageIndex--;
 
   let startIndex = 0;
   for (let i = lastUserMessageIndex - 1; i >= 0; i--) {
@@ -21,7 +13,7 @@ export function extractCurrentConversation(messages: Message[]): Message[] {
       break;
     }
     if (messages[i].type === "plan" && i < lastUserMessageIndex - 1) {
-      startIndex = i + 1;
+      startIndex = i;
       break;
     }
   }
@@ -38,16 +30,19 @@ export function buildConversationHistory(context: ConversationContext): string {
   const parts: string[] = [];
   const relevantMessages = extractCurrentConversation(context.messages);
 
-  let questionCount = 0;
-  let userAnswerCount = 0;
-
   relevantMessages.forEach((msg) => {
     if (msg.type === "user") {
       parts.push(`User: ${msg.content}`);
-      userAnswerCount++;
     } else if (msg.type === "question") {
       parts.push(`Architect asked: ${msg.question}`);
-      questionCount++;
+      if (msg.options.length) {
+        const choices = msg.options.map(({ label, description }) =>
+          description ? label + " (" + description + ")" : label,
+        );
+        parts.push("Choices: " + JSON.stringify(choices));
+      }
+    } else if (msg.type === "plan") {
+      parts.push(`Prior architecture: ${JSON.stringify(msg.plan)}`);
     } else if (msg.type === "research") {
       if (msg.summary) {
         parts.push(`Research findings: ${msg.summary}`);
@@ -65,11 +60,5 @@ export function buildConversationHistory(context: ConversationContext): string {
     });
   }
 
-  parts.push("\n--- STATUS ---");
-  parts.push(`Questions asked: ${questionCount}`);
-  parts.push(`User answers received: ${userAnswerCount}`);
-  parts.push(`Research available: ${context.researchResults && context.researchResults.length > 0 ? "YES" : "NO"}`);
-
   return parts.join("\n");
 }
-

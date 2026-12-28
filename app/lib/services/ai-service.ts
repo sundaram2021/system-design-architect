@@ -1,68 +1,60 @@
-import { z } from "zod";
-import {
-  generateAnthropicText,
-  DEFAULT_ANTHROPIC_MODEL,
-  type AnthropicGenerateOptions
-} from "./anthropic-client";
+import type { z } from "zod";
+import { getModel } from "../chatgpt/model";
+import { ModelInputSchema, SelectionSchema, type Selection } from "../schemas/workflow";
 import { parseJsonSafely } from "./json-parser";
+import { PlanError } from "../chatgpt/session";
 
-/**
- * Standard text generation powered by Anthropic claude-haiku-5-5.
- */
-export async function generateWithHaiku(
-  systemPrompt: string,
-  userPrompt: string,
-  options?: AnthropicGenerateOptions
-): Promise<string> {
-  return generateAnthropicText(systemPrompt, userPrompt, {
-    model: DEFAULT_ANTHROPIC_MODEL,
-    temperature: options?.temperature ?? 0.7,
-    maxTokens: options?.maxTokens ?? 4096,
-    ...options
-  });
+export async function designModel(
+  selection: Selection,
+  signal: AbortSignal,
+  onRetry?: (attempt: number) => void,
+) {
+  const generate = await getModel(selection, signal, onRetry);
+  // Every model call must provide its own output contract, including repair attempts.
+  return async <T>(
+    instructions: string,
+    prompt: string,
+    schema: z.ZodType<T>,
+    effort: "low" | "medium" = "medium",
+  ) => {
+    const input = ModelInputSchema.parse({ instructions, prompt, effort });
+    const raw = await generate(
+      input.instructions,
+      [{ role: "user", content: input.prompt }],
+      input.effort,
+    );
+    return parseJsonSafely(raw, schema);
+  };
 }
 
-/**
- * Structured JSON generation powered by Anthropic claude-haiku-5-5 with safe extraction.
- */
-export async function generateJsonWithHaiku<T>(
-  systemPrompt: string,
-  userPrompt: string,
-  schema?: z.ZodType<T>,
-  options?: AnthropicGenerateOptions
-): Promise<T> {
-  const rawText = await generateWithHaiku(systemPrompt, userPrompt, options);
-  const result = parseJsonSafely<T>(rawText, schema);
+export type DesignModel = Awaited<ReturnType<typeof designModel>>;
 
-  if (!result.success) {
-    throw new Error(`Failed to parse structured model response: ${result.error}`);
-  }
-
-  return result.data;
+export function designError(error: unknown) {
+  if (error instanceof Error && error.name === "TimeoutError")
+    return "This step timed out. Try again.";
+  return error instanceof PlanError
+    ? error.message
+    : "Could not finish this design. Please try again.";
 }
 
-/**
- * Backward compatibility: Aliased to Claude Haiku 5.5
- */
-export async function generateWithGemini(
-  systemPrompt: string,
-  userPrompt: string,
-  options?: AnthropicGenerateOptions
-): Promise<string> {
-  return generateWithHaiku(systemPrompt, userPrompt, options);
+export function failure(error: unknown) {
+  return Response.json(
+    { error: designError(error) },
+    {
+      status: error instanceof PlanError ? error.status : 502,
+      headers: { "Cache-Control": "no-store" },
+    },
+  );
 }
 
-/**
- * Backward compatibility: Aliased to Claude Haiku 5.5 for validator agent
- */
-export async function generateWithValidator(
-  systemPrompt: string,
-  userPrompt: string,
-  options?: AnthropicGenerateOptions
-): Promise<string> {
-  return generateWithHaiku(systemPrompt, userPrompt, {
-    temperature: options?.temperature ?? 0.1,
-    maxTokens: options?.maxTokens ?? 4096,
-    ...options
-  });
+export async function readInput<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+  const payload: unknown = await request.json().catch(() => null);
+  if (!payload || typeof payload !== "object")
+    throw new PlanError("Send a valid design request.", 400);
+  if (!("selection" in payload) || !SelectionSchema.safeParse(payload.selection).success)
+    throw new PlanError("Sign in and select a model to continue.", 401);
+  const parsed = schema.safeParse(payload);
+  if (!parsed.success)
+    throw new PlanError("The request is incomplete. Check the design or plan and try again.", 400);
+  return parsed.data;
 }

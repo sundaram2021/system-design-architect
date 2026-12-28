@@ -1,15 +1,11 @@
 "use client";
 
-import { useCallback, useMemo } from "react";
 import {
     ReactFlow,
     Background,
     Controls,
     useNodesState,
     useEdgesState,
-    type Node,
-    type Edge,
-    type OnNodesChange,
     type NodeTypes,
     type EdgeTypes
 } from "@xyflow/react";
@@ -21,7 +17,6 @@ import type { CanvasNode, CanvasEdge } from "@/app/lib/schemas/canvas";
 interface CanvasViewProps {
     initialNodes: CanvasNode[];
     initialEdges: CanvasEdge[];
-    onNodePositionChange?: (id: string, position: { x: number; y: number }) => void;
 }
 
 const nodeTypes: NodeTypes = {
@@ -34,55 +29,23 @@ const edgeTypes: EdgeTypes = {
 
 export function CanvasView({
     initialNodes,
-    initialEdges,
-    onNodePositionChange
+    initialEdges
 }: CanvasViewProps) {
-    const nodes: Node[] = useMemo(() =>
-        initialNodes.map((n) => ({
-            id: n.id,
-            type: n.type,
-            position: n.position,
-            data: n.data
-        })),
-        [initialNodes]
-    );
-
-    const edges: Edge[] = useMemo(() =>
-        initialEdges.map((e) => ({
-            id: e.id,
-            source: e.source,
-            target: e.target,
-            animated: e.animated,
-            type: "default"
-        })),
-        [initialEdges]
-    );
-
-    const [nodesState, setNodes, onNodesChange] = useNodesState(nodes);
-    const [edgesState, setEdges, onEdgesChange] = useEdgesState(edges);
-
-    const handleNodesChange: OnNodesChange = useCallback((changes) => {
-        onNodesChange(changes);
-
-        changes.forEach((change) => {
-            if (change.type === "position" && change.position && onNodePositionChange) {
-                onNodePositionChange(change.id, change.position);
-            }
-        });
-    }, [onNodesChange, onNodePositionChange]);
+    const [nodesState, , onNodesChange] = useNodesState(initialNodes);
+    const [edgesState, , onEdgesChange] = useEdgesState(initialEdges);
 
     return (
         <div className="w-full h-full">
             <ReactFlow
                 nodes={nodesState}
                 edges={edgesState}
-                onNodesChange={handleNodesChange}
+                onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
                 nodeTypes={nodeTypes}
                 edgeTypes={edgeTypes}
                 fitView
-                fitViewOptions={{ padding: 0.2 }}
-                minZoom={0.2}
+                fitViewOptions={{ padding: 0.35, maxZoom: 1.25 }}
+                minZoom={0.05}
                 maxZoom={2}
                 defaultEdgeOptions={{
                     animated: true,

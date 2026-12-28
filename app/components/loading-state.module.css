@@ -1,0 +1,56 @@
+.signal {
+  stroke-dasharray: 10 110;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .node {
+    animation: dock 4s ease-in-out infinite both;
+  }
+
+  .layer {
+    animation: assemble 4s ease-in-out infinite both;
+  }
+
+  g:nth-child(2) > .layer {
+    --lift: -13px;
+  }
+
+  g:nth-child(3) > .layer {
+    --lift: -20px;
+  }
+
+  .signal {
+    animation: transmit 2s linear infinite both;
+  }
+}
+
+@keyframes dock {
+  0%,
+  100% {
+    transform: translateY(-9px);
+  }
+  20%,
+  78% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes assemble {
+  0%,
+  100% {
+    transform: translateY(var(--lift, -6px));
+  }
+  24%,
+  72% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes transmit {
+  from {
+    stroke-dashoffset: 0;
+  }
+  to {
+    stroke-dashoffset: -120;
+  }
+}

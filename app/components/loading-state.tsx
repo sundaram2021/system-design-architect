@@ -1,146 +1,100 @@
-"use client";
+import { VscDebugStop } from "react-icons/vsc";
+import { useArchitect } from "../lib/context/architect-context";
+import styles from "./loading-state.module.css";
 
-import { motion } from "framer-motion";
-import { VscGear } from "react-icons/vsc";
-import { FaDatabase, FaServer, FaCloud, FaReact } from "react-icons/fa";
-
-const architectureLabels = [
-    "ANALYZING_COMPONENTS",
-    "CALCULATING_POSITIONS",
-    "MAPPING_CONNECTIONS",
-    "GENERATING_LAYOUT",
-    "OPTIMIZING_FLOW"
+const nodes = [
+  { x: 84, y: 76, icon: "M-10 -8H10V8H-10ZM-10 -3H10" },
+  {
+    x: 276,
+    y: 76,
+    icon: "M-9 -6a9 4 0 1 0 18 0a9 4 0 1 0-18 0v12a9 4 0 0 0 18 0V-6M-9 0a9 4 0 0 0 18 0",
+  },
+  { x: 84, y: 172, icon: "M0-10 11-5 0 0-11-5ZM-11 0 0 5 11 0M-11 5 0 10 11 5" },
+  { x: 276, y: 172, icon: "M-9 -7H-6M-1 -7H9M-9 0H-6M-1 0H9M-9 7H-6M-1 7H9" },
 ];
 
-const floatingIcons = [
-    { Icon: FaReact, delay: 0, x: -120, y: -80 },
-    { Icon: FaServer, delay: 0.5, x: 120, y: -60 },
-    { Icon: FaDatabase, delay: 1, x: -100, y: 80 },
-    { Icon: FaCloud, delay: 1.5, x: 100, y: 100 }
-];
+function Server({ core = false, icon }: { core?: boolean; icon?: string }) {
+  return (
+    <g stroke={core ? "var(--color-accent)" : "#757575"}>
+      <path fill={core ? "#542405" : "#292929"} d="M-30 0v-11L0 4v11Z" />
+      <path fill={core ? "#311708" : "#171717"} d="M30 0v-11L0 4v11Z" />
+      <path fill={core ? "#45200a" : "#222"} d="M0-26 30-11 0 4-30-11Z" />
+      <path stroke="#ff9548" strokeWidth="2" d="M-23-2l2 1m4 2 2 1" />
+      <path d="M16 1l8-4" />
+      {icon && (
+        <path
+          transform="matrix(1 .5 -1 .5 0 -11)"
+          d={icon}
+          stroke={core ? "#ffad6b" : "#e0e0e0"}
+          strokeWidth="2"
+        />
+      )}
+    </g>
+  );
+}
 
 export function LoadingState() {
-    return (
-        <div className="flex flex-col items-center justify-center h-full w-full relative overflow-hidden">
-            <div className="absolute inset-0 flex items-center justify-center">
-                <motion.div
-                    animate={{ rotate: 360 }}
-                    transition={{ duration: 60, repeat: Infinity, ease: "linear" }}
-                    className="w-[600px] h-[600px] border border-dashed border-amber-500/10 rounded-full"
-                />
-                <motion.div
-                    animate={{ rotate: -360 }}
-                    transition={{ duration: 45, repeat: Infinity, ease: "linear" }}
-                    className="absolute w-[450px] h-[450px] border border-dashed border-amber-500/15 rounded-full"
-                />
-                <motion.div
-                    animate={{ rotate: 360 }}
-                    transition={{ duration: 30, repeat: Infinity, ease: "linear" }}
-                    className="absolute w-[300px] h-[300px] border border-dashed border-amber-500/20 rounded-full"
-                />
-            </div>
-
-            {floatingIcons.map(({ Icon, delay, x, y }, i) => (
-                <motion.div
-                    key={i}
-                    initial={{ opacity: 0, scale: 0.5 }}
-                    animate={{
-                        opacity: [0, 0.6, 0.6, 0],
-                        scale: [0.5, 1, 1, 0.8],
-                        x: [0, x * 0.5, x, x * 1.2],
-                        y: [0, y * 0.5, y, y * 1.2]
-                    }}
-                    transition={{
-                        duration: 4,
-                        delay: delay,
-                        repeat: Infinity,
-                        ease: "easeInOut"
-                    }}
-                    className="absolute"
-                >
-                    <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30">
-                        <Icon className="text-2xl text-amber-400" />
-                    </div>
-                </motion.div>
-            ))}
-
-            <div className="relative z-10 flex flex-col items-center">
-                <motion.div
-                    className="relative w-32 h-32 flex items-center justify-center"
-                >
-                    <motion.div
-                        animate={{ rotate: 360 }}
-                        transition={{ duration: 8, repeat: Infinity, ease: "linear" }}
-                        className="absolute inset-0 border-2 border-amber-500/30 rounded-xl"
-                        style={{ borderRadius: "30%" }}
-                    />
-                    <motion.div
-                        animate={{ rotate: -360 }}
-                        transition={{ duration: 6, repeat: Infinity, ease: "linear" }}
-                        className="absolute inset-3 border border-amber-500/20 rounded-lg"
-                    />
-                    <VscGear className="text-5xl text-amber-400 animate-spin-slow" />
-                </motion.div>
-
-                <motion.div
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    className="mt-8 text-center"
-                >
-                    <h2 className="text-xl font-bold text-amber-400 tracking-widest uppercase mb-2">
-                        Architecting
-                    </h2>
-                    <p className="text-xs text-foreground/50 tracking-wider">
-                        Generating system diagram
-                    </p>
-                </motion.div>
-
-                <div className="mt-8 flex flex-col items-center gap-2">
-                    {architectureLabels.map((label, i) => (
-                        <motion.div
-                            key={label}
-                            initial={{ opacity: 0, x: -20 }}
-                            animate={{ opacity: [0, 1, 1, 0], x: [-20, 0, 0, 20] }}
-                            transition={{
-                                duration: 2.5,
-                                delay: i * 0.5,
-                                repeat: Infinity,
-                                repeatDelay: architectureLabels.length * 0.5 - 2.5
-                            }}
-                            className="text-[10px] text-amber-500/60 font-mono tracking-widest"
-                        >
-                            {label}
-                        </motion.div>
-                    ))}
-                </div>
-
-                <div className="mt-10 w-64 h-1 bg-white/5 rounded-full overflow-hidden">
-                    <motion.div
-                        initial={{ x: "-100%" }}
-                        animate={{ x: "100%" }}
-                        transition={{ duration: 1.5, repeat: Infinity, ease: "easeInOut" }}
-                        className="h-full w-1/2 bg-gradient-to-r from-transparent via-amber-500 to-transparent"
-                    />
-                </div>
-
-                <motion.p
-                    animate={{ opacity: [0.3, 0.7, 0.3] }}
-                    transition={{ duration: 2, repeat: Infinity }}
-                    className="mt-4 text-[10px] text-foreground/30 tracking-[0.3em] uppercase"
-                >
-                    Canvas Agent Processing
-                </motion.p>
-            </div>
-
-            <style jsx global>{`
-        @keyframes spin-slow {
-          from { transform: rotate(0deg); }
-          to { transform: rotate(360deg); }
-        }
-        .animate-spin-slow {
-          animation: spin-slow 8s linear infinite;
-        }
-      `}</style>
-        </div>
-    );
+  const { agentState, stop } = useArchitect();
+  return (
+    <div
+      role="status"
+      className="flex h-full flex-col items-center justify-center gap-4 bg-[radial-gradient(ellipse_at_center,#23170c80,transparent_60%)] px-5"
+    >
+      <svg
+        viewBox="0 0 360 212"
+        fill="none"
+        strokeWidth="1.4"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className="max-h-[55dvh] w-full max-w-[24rem]"
+        aria-hidden="true"
+      >
+        <path
+          stroke="#554333"
+          strokeDasharray="3 6"
+          d="M28 124 180 48 332 124 180 200ZM28 120v8m304-8v8M176 48h8m-8 152h8"
+        />
+        {nodes.map(({ x, y, icon }, i) => {
+          const link = `M${x} ${y}L180 124`;
+          return (
+            <g key={icon}>
+              <path d={link} stroke="#814016" />
+              <path
+                className={styles.signal}
+                d={link}
+                stroke="#ff923b"
+                strokeWidth="3"
+                style={{ animationDelay: `${i * 0.25}s` }}
+              />
+              <g transform={`translate(${x} ${y})`}>
+                <path stroke="#51463d" d="M0-16 36 2 0 20-36 2Z" />
+                <g className={styles.node} style={{ animationDelay: `${i * 0.16}s` }}>
+                  <Server icon={icon} />
+                </g>
+              </g>
+            </g>
+          );
+        })}
+        <g transform="translate(180 124) scale(1.4)">
+          {[0, 1, 2].map((level) => (
+            <g key={level} transform={`translate(0 ${-level * 15})`}>
+              <g className={styles.layer}>
+                <Server core icon={level === 2 ? "M-9-9H9V9H-9ZM-4-4H4V4H-4Z" : undefined} />
+              </g>
+            </g>
+          ))}
+        </g>
+      </svg>
+      <span className="text-lg font-semibold tracking-tight">Building your diagram</span>
+      {agentState === "generating" && (
+        <button
+          type="button"
+          onClick={stop}
+          className="flex items-center gap-1 rounded-lg border border-white/15 px-3 py-2 text-sm text-zinc-300 hover:bg-white/5 md:hidden"
+        >
+          <VscDebugStop /> Stop
+        </button>
+      )}
+    </div>
+  );
 }

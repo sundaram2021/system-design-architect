@@ -1,4 +1,4 @@
-import { z } from "zod";
+import type { z } from "zod";
 
 /**
  * Extracts and sanitizes raw JSON text from a model response.
@@ -38,33 +38,14 @@ export function extractJson(text: string): string {
 }
 
 /**
- * Safely parses raw text as JSON, optionally validating against a Zod schema.
+ * Keep JSON untrusted until it matches the required output schema.
  */
-export function parseJsonSafely<T>(
-  rawText: string,
-  schema?: z.ZodType<T>
-): { success: true; data: T } | { success: false; error: string } {
+export function parseJsonSafely<T>(rawText: string, schema: z.ZodType<T>) {
+  let value: unknown;
   try {
-    const cleaned = extractJson(rawText);
-    const parsed = JSON.parse(cleaned);
-
-    if (schema) {
-      const validation = schema.safeParse(parsed);
-      if (!validation.success) {
-        return {
-          success: false,
-          error: `Schema validation failed: ${validation.error.message}`
-        };
-      }
-      return { success: true, data: validation.data };
-    }
-
-    return { success: true, data: parsed as T };
-  } catch (error) {
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : "Failed to parse JSON"
-    };
+    value = JSON.parse(extractJson(rawText));
+  } catch {
+    return { success: false } as const;
   }
+  return schema.safeParse(value);
 }
-

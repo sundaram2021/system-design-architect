@@ -1,8 +1,8 @@
 "use client";
 
 import { motion, AnimatePresence } from "framer-motion";
-import { VscGistSecret, VscCheck, VscLoading, VscError, VscDebugRestart, VscChevronDown, VscChevronUp } from "react-icons/vsc";
-import { useEffect, useState } from "react";
+import { VscGistSecret, VscCheck, VscLoading, VscError, VscChevronDown, VscChevronUp } from "react-icons/vsc";
+import { useState } from "react";
 
 interface ValidationProgressProps {
     status: "validating" | "changes_requested" | "approved";
@@ -12,33 +12,7 @@ interface ValidationProgressProps {
 }
 
 export function ValidationProgress({ status, feedback, title, attempt = 1 }: ValidationProgressProps) {
-    const [checks, setChecks] = useState<{ label: string; status: "pending" | "checking" | "done" }[]>([
-        { label: "Structural Integrity", status: "pending" },
-        { label: "Security Protocols", status: "pending" },
-        { label: "Scalability Assessment", status: "pending" },
-        { label: "Technology Stack Verification", status: "pending" }
-    ]);
     const [isExpanded, setIsExpanded] = useState(false);
-
-    // checklist animation when entering "validating" state
-    useEffect(() => {
-        if (status === "validating") {
-            let timeout: NodeJS.Timeout | undefined;
-
-            const runChecks = async () => {
-                setChecks(prev => prev.map(c => ({ ...c, status: "pending" })));
-
-                for (let i = 0; i < 4; i++) {
-                    setChecks(prev => prev.map((c, idx) => idx === i ? { ...c, status: "checking" } : c));
-                    await new Promise(r => setTimeout(r, 600)); 
-                    setChecks(prev => prev.map((c, idx) => idx === i ? { ...c, status: "done" } : c));
-                }
-            };
-
-            runChecks();
-            return () => clearTimeout(timeout);
-        }
-    }, [status, attempt]);
 
     return (
         <motion.div
@@ -92,27 +66,13 @@ export function ValidationProgress({ status, feedback, title, attempt = 1 }: Val
                         {status === "approved" && <VscCheck className="text-green-400 text-base" />}
                     </div>
 
-                    {status === "validating" && (
-                        <div className="space-y-1 mt-2">
-                            {checks.map((check, idx) => (
-                                <div key={idx} className="flex items-center gap-2 text-[10px]">
-                                    <div className="w-3 flex justify-center">
-                                        {check.status === "pending" && <div className="w-1 h-1 rounded-full bg-foreground/20" />}
-                                        {check.status === "checking" && <VscLoading className="animate-spin text-blue-400" />}
-                                        {check.status === "done" && <VscCheck className="text-green-400" />}
-                                    </div>
-                                    <span className={check.status === "checking" ? "text-foreground" : "text-foreground/50"}>
-                                        {check.label}
-                                    </span>
-                                </div>
-                            ))}
-                        </div>
+                    {status === "approved" && feedback && (
+                        <p className="mt-1 text-xs leading-relaxed text-foreground/70">{feedback}</p>
                     )}
-
                     {status === "changes_requested" && (
                         <div>
                             <p className="text-xs text-foreground/60 mt-0.5 truncate">
-                                Issues detected. Instructing Orchestrator Agent to revise...
+                                {attempt === 1 ? "Revising the plan…" : "Further changes needed. Refine your request."}
                             </p>
                             <AnimatePresence>
                                 {isExpanded && (
