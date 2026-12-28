@@ -4,6 +4,7 @@ import { SessionError } from "../chatgpt/browser";
 import type { Message, Plan, QuestionOption } from "../schemas/message";
 import type { AgentState, Progress, CanvasNotice } from "../schemas/workflow";
 import type { Canvas } from "../schemas/canvas";
+import { updateCanvas } from "./update-canvas";
 import { runWorkflow, type Job } from "./run-workflow";
 
 const welcome: Message = {
@@ -25,7 +26,19 @@ export function useArchitectLogic() {
   const [followUp, setFollowUp] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [retryNotice, setRetryNotice] = useState("");
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    const update = () => setOffline(!navigator.onLine);
+    update();
+    window.addEventListener("offline", update);
+    window.addEventListener("online", update);
+    return () => {
+      window.removeEventListener("offline", update);
+      window.removeEventListener("online", update);
+    };
+  }, []);
   const pending = useRef<AbortController | null>(null);
+  const unfinished = useRef<Extract<Job, { route: "design" }> | null>(null);
 
   useEffect(
     () => () => {
@@ -57,9 +70,13 @@ export function useArchitectLogic() {
       setProblem(null);
       setAgentState(job.route === "canvas" ? "generating" : "thinking");
       try {
-        const result = await runWorkflow(job, select, signal, add);
+        if (job.route === "design") unfinished.current = job;
+        const result = await runWorkflow(job, select, signal, add, (value) => {
+          if (!signal.aborted && job.route === "design") job.data.checkpoint = value;
+        });
         signal.throwIfAborted();
         if (result.route === "design") {
+          unfinished.current = null;
           for (const event of result.messages) add(event);
         } else {
           const { diagram } = result;
@@ -97,6 +114,13 @@ export function useArchitectLogic() {
   const sendMessage = useCallback(
     async (content: string, questionId?: string) => {
       if (pending.current || !content.trim()) return;
+      // Resubmitting an unanswered request resumes the very same turn. Keep
+      // its original ID and timestamp so its checkpoint remains valid.
+      const last = messages.at(-1);
+      if (last?.type === "user" && last.content === content && unfinished.current) {
+        await run(unfinished.current);
+        return;
+      }
       const next: Extract<Message, { type: "user" }> = {
         id: crypto.randomUUID(),
         type: "user",
@@ -107,7 +131,7 @@ export function useArchitectLogic() {
         m.type === "question" && !m.answered ? { ...m, answered: true } : m,
       );
       setMessages([...history, next]);
-      const isFollowUp = questionId ? followUp : Boolean(canvas);
+      const isFollowUp = questionId ? followUp : Boolean(canvas || currentPlan);
       setFollowUp(isFollowUp);
       if (!questionId) setPlan(null);
       const lastPlan = history.map((m) => m.type).lastIndexOf("plan");
@@ -119,20 +143,29 @@ export function useArchitectLogic() {
         data: { messages: [...relevant, next], phase: isFollowUp ? "follow_up" : "initial_design" },
       });
     },
-    [messages, canvas, followUp, run],
+    [messages, canvas, currentPlan, followUp, run],
   );
 
   const selectOption = (id: string, option: QuestionOption | string) =>
     sendMessage(typeof option === "string" ? option : option.label, id);
   const approvePlan = async () => {
     const pendingPlan = messages.find((m) => m.type === "plan" && m.plan === currentPlan);
-    if (currentPlan && pendingPlan?.type === "plan" && pendingPlan.review)
-      return run({
-        route: "canvas",
-        data: { plan: currentPlan, review: pendingPlan.review.feedback },
-      });
+    if (pending.current || !currentPlan || pendingPlan?.type !== "plan" || !pendingPlan.review)
+      return;
+    const updated = canvas && updateCanvas(canvas, currentPlan);
+    if (updated) {
+      setProblem(null);
+      setCanvas(updated);
+      add({ type: "canvas", status: "complete", message: updated.summary });
+      return true;
+    }
+    return run({
+      route: "canvas",
+      data: { plan: currentPlan, review: pendingPlan.review.feedback },
+    });
   };
   const reset = () => {
+    unfinished.current = null;
     pending.current?.abort();
     pending.current = null;
     setRetryNotice("");
@@ -159,7 +192,7 @@ export function useArchitectLogic() {
     approvePlan,
     reset,
     problem,
-    retryNotice,
+    retryNotice: offline ? "Waiting for your connection…" : retryNotice,
     stop: () => pending.current?.abort(),
   };
 }

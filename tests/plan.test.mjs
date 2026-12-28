@@ -249,7 +249,7 @@ test("the retry budget is bounded and upstream errors are kept private", async (
   const events = await design("test-permanent");
   assert.deepEqual(
     events.map((e) => e.type),
-    ["retry", "retry", "retry", "error"],
+    ["retry", "retry", "retry", "retry", "retry", "error"],
   );
   assert.equal(events.at(-1).status, 503);
   assert.doesNotMatch(JSON.stringify(events), /sensitive upstream detail/);
@@ -486,14 +486,14 @@ test("a clear request can go directly to review without forced questions or rese
 test("resuming a stream shares the remaining provider retry budget", async () => {
   const { stream, post, selection } = await streamClient();
   const messages = [{ id: "1", timestamp: 1, type: "user", content: "test-permanent" }];
-  const events = await stream("design", { messages, retriesUsed: 2 });
+  const events = await stream("design", { messages, retriesUsed: 4 });
   assert.deepEqual(
     events.map((event) => event.type),
     ["retry", "error"],
   );
-  assert.equal(events[0].attempt, 3);
+  assert.equal(events[0].attempt, 5);
   assert.equal(events[1].resumable, false);
-  assert.equal((await post("design", { selection, messages, retriesUsed: 4 })).status, 400);
+  assert.equal((await post("design", { selection, messages, retriesUsed: 6 })).status, 400);
 });
 
 test("follow-ups update technology and replace connections even with an unchanged title", async () => {
@@ -546,6 +546,118 @@ test("follow-ups update technology and replace connections even with an unchange
     removed.edges.map((e) => [e.source, e.target]),
     [["api", "db"]],
   );
+});
+
+async function stepClient() {
+  const { stream, post, selection } = await streamClient();
+  const step = async (data) => {
+    const response = await post("design", { selection, ...data }, { accept: "application/json" });
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("cache-control"), /no-store/);
+    assert.match(response.headers.get("content-type"), /application\/json/);
+    const reply = await response.json();
+    assert.equal(reply.retriesUsed, data.retriesUsed ?? 0);
+    return reply.result;
+  };
+  return { stream, step };
+}
+
+test("a technology edit reaches review on another worker without rewriting the graph", async () => {
+  const { stream, step } = await stepClient();
+  const events = await stream("design", {
+    messages: [{ type: "user", id: "u", timestamp: 1, content: "simple-service" }],
+  });
+  const previous = events.find((event) => event.type === "plan");
+  for (const prefix of ["", "invalid-tech "]) {
+    const data = {
+      phase: "follow_up",
+      messages: [
+        { ...previous, id: "p", timestamp: 2 },
+        {
+          type: "user",
+          id: "u2",
+          timestamp: 3,
+          content:
+            prefix +
+            "can you please add best low level technologies we can use it in the diagram for our current system",
+        },
+      ],
+    };
+    const draft = await step(data);
+    assert.equal(draft.type, "next");
+    assert.equal(draft.state, "validating");
+    assert.doesNotMatch(JSON.stringify(draft), /net\/http|test-access|pgx/);
+    const { type, messages } = await step({
+      ...data,
+      checkpoint: draft.checkpoint,
+      retriesUsed: 5,
+    });
+    assert.equal(type, "done");
+    assert.deepEqual(
+      messages.map((m) => m.type),
+      ["plan"],
+    );
+    const [{ plan, review }] = messages;
+    assert.equal(review.status, "approved");
+    assert.deepEqual(plan.components[0].technologies, ["Go", "net/http", "pgx"]);
+    assert.deepEqual(plan.components[1], previous.plan.components[1]);
+    assert.deepEqual(plan.dataFlow, previous.plan.dataFlow);
+    assert.equal(plan.title, previous.plan.title);
+  }
+});
+
+test("JSON fallback continues a dropped stream through revision and publishes one result", async () => {
+  const { stream, step } = await stepClient();
+  const messages = questionTurn("test-revision");
+  const events = await stream("design", { messages });
+  let { checkpoint } = snapshots(events)[0];
+  const states = [];
+  for (let i = 0; i < 6; i++) {
+    const result = await step({ messages, checkpoint, retriesUsed: 1 });
+    if (result.type === "done") {
+      assert.deepEqual(states, ["thinking", "validating", "thinking", "validating"]);
+      assert.deepEqual(
+        result.messages.map((m) => m.type),
+        ["research", "review", "plan"],
+      );
+      assert.equal(result.messages.at(-1).plan.title, "Revised service");
+      assert.equal(result.messages.at(-1).review.status, "approved");
+      return;
+    }
+    assert.equal(result.type, "next");
+    assert.notEqual(result.checkpoint, checkpoint);
+    states.push(result.state);
+    checkpoint = result.checkpoint;
+  }
+  assert.fail("The revision should finish in a bounded number of steps");
+});
+
+test("step mode keeps incomplete reviews private and stops on usage limits", async () => {
+  const { stream, step } = await stepClient();
+  const messages = questionTurn("interrupt-review");
+  const events = await stream("design", { messages });
+  const { checkpoint } = snapshots(events).at(-1);
+  const failure = await step({ messages, checkpoint, retriesUsed: 4 });
+  assert.equal(failure.type, "error");
+  assert.equal(failure.status, 502);
+  assert.equal(failure.resumable, true);
+  assert.ok(!failure.messages);
+  const quota = await step({
+    messages: [{ type: "user", id: "1", timestamp: 1, content: "test-quota" }],
+  });
+  assert.equal(quota.status, 429);
+  assert.equal(quota.resumable, false);
+});
+
+test("complete provider output repairs missing deltas and refusals are terminal", async () => {
+  const { step } = await stepClient();
+  const ask = (content) => step({ messages: [{ type: "user", id: "u", timestamp: 1, content }] });
+  const restored = await ask("test-completed-text");
+  assert.equal(restored.type, "done");
+  assert.equal(restored.messages[0].type, "question");
+  const refused = await ask("test-refusal");
+  assert.equal(refused.status, 422);
+  assert.equal(refused.resumable, false);
 });
 
 test("a silent provider times out before the turn deadline", { timeout: 60000 }, async () => {

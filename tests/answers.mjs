@@ -66,6 +66,19 @@ export function answer({ instructions, input }) {
       summary: "The API stores records in Postgres.",
     });
   }
+  if (content.includes("Prior architecture:") && content.includes("low level technologies")) {
+    if (!content.includes("compact format"))
+      throw new Error("Missing technology edit instructions");
+    const invalid =
+      content.includes("invalid-tech") && !content.includes("Use only existing component IDs");
+    return JSON.stringify({
+      type: "technologies",
+      data: {
+        summary: "Use net/http for requests and pgx for database calls.",
+        updates: [{ id: invalid ? "missing" : "api", technologies: ["Go", "net/http", "pgx"] }],
+      },
+    });
+  }
   if (content.includes("Prior architecture:") && content.includes("title only")) {
     const previous = JSON.parse(content.split("Prior architecture: ")[1].split("\n")[0]);
     if (!content.includes("proposed diagram was unchanged") || !content.includes("Switch to MySQL"))

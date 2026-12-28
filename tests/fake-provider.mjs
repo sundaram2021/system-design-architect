@@ -178,6 +178,21 @@ globalThis.fetch = async (input, init) => {
     return Response.json({ error: { message: "Rate limit" } }, { status: 429 });
   const text = answer(body);
   const event = (value) => "data: " + JSON.stringify(value) + "\n\n";
+  if (content.includes("test-completed-text") || content.includes("test-refusal")) {
+    const part = content.includes("test-refusal")
+      ? { type: "refusal", refusal: "Unaccepted request" }
+      : { type: "output_text", text };
+    return new Response(
+      event({ type: "response.output_text.delta", delta: text.slice(0, 10) }) +
+        event({
+          type: "response.completed",
+          response: {
+            output: [{ type: "message", content: [part] }],
+          },
+        }),
+      { headers: { "Content-Type": "text/event-stream" } },
+    );
+  }
   if (JSON.stringify(body.input).includes("test-stream-limit")) {
     const stream =
       event({ type: "response.output_text.delta", delta: "partial" }) +

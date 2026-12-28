@@ -4,7 +4,19 @@ import type { Canvas } from "../schemas/canvas";
 import type { Progress, StreamEvent } from "../schemas/workflow";
 
 const interrupted = () =>
-  new SessionError("The connection ended before this step finished.", 502, true);
+  new SessionError(
+    "The server response was interrupted. Your existing design is unchanged.",
+    502,
+    true,
+  );
+
+export async function readStep(response: Response) {
+  if (!response.headers.get("content-type")?.includes("application/json")) throw interrupted();
+  const { DesignStepSchema } = await import("../schemas/workflow");
+  const parsed = DesignStepSchema.safeParse(await response.json().catch(() => null));
+  if (!parsed.success) throw interrupted();
+  return parsed.data;
+}
 
 export async function checkResponse(response: Response) {
   if (response.ok) return;
@@ -43,9 +55,8 @@ export async function readProgress(
     while (true) {
       const { done, value } = await reader.read();
       heartbeat();
-      if (done) throw interrupted();
-      const lines = (pending + decoder.decode(value, { stream: true })).split("\n");
-      pending = lines.pop() || "";
+      const lines = (pending + decoder.decode(value, { stream: !done })).split("\n");
+      pending = done ? "" : lines.pop() || "";
       for (const line of lines) {
         if (!line.trim()) continue;
         const parsed = StreamEventSchema.safeParse(JSON.parse(line));
@@ -75,6 +86,7 @@ export async function readProgress(
             messages.push(event);
         }
       }
+      if (done) throw interrupted();
     }
   } catch (error) {
     void reader.cancel().catch(() => {});

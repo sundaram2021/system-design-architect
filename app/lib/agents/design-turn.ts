@@ -28,6 +28,8 @@ export async function designTurn(
   emit: (event: Progress) => void,
   signal: AbortSignal,
   step: Step,
+  // JSON requests yield between dependent stages. A streaming request runs through.
+  pause: () => boolean = () => false,
 ) {
   const user = messages.at(-1);
   if (user?.type !== "user") throw new Error("Missing design request");
@@ -49,6 +51,7 @@ export async function designTurn(
     const unique = [...new Set(terms.filter(Boolean))].slice(0, 3);
     if (!unique.length) throw new Error("Missing research topic");
     emit({ type: "state", state: "researching" });
+    if (pause()) return;
     const researcher = RunnableLambda.from(async (input: ResearchInput) => {
       const research = await step(
         "research-" + unique.indexOf(input.query),
@@ -68,6 +71,7 @@ export async function designTurn(
       { maxConcurrency: 3 },
     );
     emit({ type: "state", state: "thinking" });
+    if (pause()) return;
     result = await ask("draft", "Use the research to generate the plan.");
   }
   if (result.type === "question") {
@@ -83,6 +87,7 @@ export async function designTurn(
   // Keep review bounded. Never mark a failed or incomplete review as approved.
   for (let attempt = 0; attempt < 2; attempt++) {
     emit({ type: "state", state: "validating" });
+    if (pause()) return;
     const plan = result.data;
     const review = await step("review-" + attempt, AgentDReviewResponseSchema, () =>
       validator.invoke({ plan, goal }),
@@ -99,6 +104,7 @@ export async function designTurn(
     emit({ type: "review", ...review });
     if (attempt) return;
     emit({ type: "state", state: "thinking" });
+    if (pause()) return;
     context.messages = [
       ...messages,
       {

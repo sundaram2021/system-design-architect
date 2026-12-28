@@ -11,6 +11,7 @@ import {
   type FinalReviewInput,
   coversPlan,
   AgentBResponseSchema,
+  ArchitectOutputSchema,
   type AgentBResponse,
   FinalDiagramSchema,
 } from "../schemas/agent-responses";
@@ -52,8 +53,16 @@ export async function orchestrate(
         "Return a plan directly for a straightforward, well-specified design or change. Otherwise use research_needed for real technology decisions.",
       ].join(" ");
   const prior = context.messages.findLast((message) => message.type === "plan")?.plan;
+  if (prior && !hasFeedback) validFormats.push("technologies");
   const change = prior
-    ? "Apply the latest request to the prior architecture. Return the full updated plan, preserving unaffected IDs. Update the components, technologies, connections and dataFlow. Include a data flow for each new link. If the user explicitly requests only a text change, set keepDiagram to true beside type."
+    ? [
+        "Apply the latest request to the prior architecture. Preserve unaffected IDs.",
+        "For structural edits return the full plan with updated components, technologies, connections and a data flow for each link.",
+        "If the user explicitly requests only a text change, set keepDiagram to true beside type.",
+        hasFeedback
+          ? ""
+          : `For technology or library changes only, prefer the compact format {"type":"technologies","data":{"summary":"What changes and why","updates":[{"id":"existing-component-id","technologies":["full","updated","list"]}]}}. Use actual component IDs. Keep existing technologies unless replacing them. Include concrete libraries or tools in the visible list.`,
+      ].join("\n")
     : "";
   const prompt = `## CONVERSATION HISTORY\n${conversationHistory}\n\n## INSTRUCTION\n${instruction}\n${change}\nAllowed types: ${validFormats.join(", ")}.`;
 
@@ -62,18 +71,38 @@ export async function orchestrate(
     const parsed = await generate(
       AGENT_B_SYSTEM_PROMPT,
       attemptPrompt,
-      AgentBResponseSchema,
+      ArchitectOutputSchema,
       drafting ? "medium" : "low",
     );
     if (!parsed.success || !validFormats.includes(parsed.data.type)) {
       attemptPrompt = prompt + "\nReturn only valid JSON for: " + validFormats;
       continue;
     }
+    let result: AgentBResponse;
+    if (parsed.data.type === "technologies") {
+      const { updates, summary } = parsed.data.data;
+      if (!prior || updates.some(({ id }) => !prior.components.some((c) => c.id === id))) {
+        attemptPrompt = prompt + "\nUse only existing component IDs from the prior architecture.";
+        continue;
+      }
+      const lookup = new Map(updates.map((u) => [u.id, u.technologies]));
+      result = AgentBResponseSchema.parse({
+        type: "plan",
+        data: {
+          ...prior,
+          summary,
+          components: prior.components.map((component) => ({
+            ...component,
+            technologies: lookup.get(component.id) ?? component.technologies,
+          })),
+        },
+      });
+    } else result = parsed.data;
     if (
       prior &&
-      parsed.data.type === "plan" &&
-      !parsed.data.keepDiagram &&
-      diagramContent(prior) === diagramContent(parsed.data.data)
+      result.type === "plan" &&
+      !result.keepDiagram &&
+      diagramContent(prior) === diagramContent(result.data)
     ) {
       attemptPrompt =
         prompt +
@@ -85,7 +114,7 @@ export async function orchestrate(
         );
       continue;
     }
-    return parsed.data;
+    return result;
   }
   throw new PlanError("The architect returned an invalid plan. Please simplify the request.", 502);
 }

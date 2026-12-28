@@ -1,5 +1,6 @@
 "use client";
 
+import { useMemo } from "react";
 import {
     ReactFlow,
     Background,
@@ -34,11 +35,27 @@ export function CanvasView({
     const [nodesState, , onNodesChange] = useNodesState(initialNodes);
     const [edgesState, , onEdgesChange] = useEdgesState(initialEdges);
 
+    // Metadata can change on approval without remounting the layout.
+    const nodes = useMemo(() => {
+        const data = new Map(initialNodes.map(node => [node.id, node.data]));
+        return nodesState.map(node => {
+            const next = data.get(node.id);
+            return next && next !== node.data ? { ...node, data: next } : node;
+        });
+    }, [nodesState, initialNodes]);
+    const edges = useMemo(() => {
+        const labels = new Map(initialEdges.map(edge => [edge.id, edge.label]));
+        return edgesState.map(edge => {
+            const label = labels.get(edge.id);
+            return label !== undefined && label !== edge.label ? { ...edge, label } : edge;
+        });
+    }, [edgesState, initialEdges]);
+
     return (
         <div className="w-full h-full">
             <ReactFlow
-                nodes={nodesState}
-                edges={edgesState}
+                nodes={nodes}
+                edges={edges}
                 onNodesChange={onNodesChange}
                 onEdgesChange={onEdgesChange}
                 nodeTypes={nodeTypes}

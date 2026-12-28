@@ -10,7 +10,7 @@ Describe a system in chat, review the proposed architecture, and turn it into an
 2. Ask **“Design an order service with a Go API and PostgreSQL.”** Answer any questions, open **Review Plan**, and approve the diagram.
 3. Ask **“Add Redis for order lookups. Read from PostgreSQL on a cache miss.”** Review and approve the update. The canvas shows the new cache and the revised data flow.
 
-The app retries temporary interruptions up to three times and resumes from completed steps when possible. If diagram generation stays unavailable, the browser can lay out the approved plan locally.
+Follow-ups save progress between steps and retry temporary interruptions up to five times. Edits to technologies or labels keep the existing layout. If the diagram service is unavailable, the browser can draw the approved plan locally.
 
 ## Sign-in and privacy
 
@@ -45,3 +45,5 @@ npm run lint
 npm run build
 npm test
 ```
+
+Run the browser recovery tests with `npx playwright install chromium` followed by `npm run test:browser`.

@@ -49,6 +49,28 @@ export const AgentBResponseSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("out_of_scope"), data: z.object({ message: text }) }),
 ]);
 
+// A compact technology-only reply is merged into the prior plan on the
+// server. Checkpoints and the reviewer always receive a full validated plan.
+export const ArchitectOutputSchema = z.discriminatedUnion("type", [
+  AgentBResponseSchema,
+  z.object({
+    type: z.literal("technologies"),
+    data: z.object({
+      summary: text.max(1200),
+      updates: z
+        .array(
+          z.object({
+            id: text,
+            technologies: z.array(text.max(100)).min(1).max(12),
+          }),
+        )
+        .min(1)
+        .max(30)
+        .refine((updates) => new Set(updates.map((u) => u.id)).size === updates.length),
+    }),
+  }),
+]);
+
 export const ReviewerInputSchema = z.object({ plan: PlanSchema, goal: text });
 export const AgentDReviewResponseSchema = z.object({
   status: z.enum(["approved", "changes_requested"]),

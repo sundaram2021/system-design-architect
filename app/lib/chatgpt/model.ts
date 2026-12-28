@@ -100,19 +100,25 @@ export async function getModel(
         if (event.type === "response.output_text.delta") deltas += event.delta;
         if (event.type === "response.failed") throw failure(undefined, event.response.error?.code);
         if (event.type === "error") throw failure(undefined, event.code);
-        if (event.type === "response.incomplete")
+        if (event.type === "response.incomplete") {
+          if (event.response.incomplete_details?.reason === "content_filter")
+            throw new PlanError("ChatGPT could not complete that request.", 422);
           throw new PlanError("ChatGPT returned an incomplete response.", 502, true);
+        }
         if (event.type === "response.completed") {
-          const { output } = event.response;
-          const text = (
-            deltas ||
-            output
-              .flatMap((item) => (item.type === "message" ? item.content : []))
-              .map((part) => (part.type === "output_text" ? part.text : ""))
-              .join("")
-          ).trim();
+          // The final payload can include text missing from an interrupted
+          // delta sequence. A refusal is terminal even if some text arrived.
+          const parts = (event.response.output ?? []).flatMap((item) =>
+            item.type === "message" ? item.content : [],
+          );
+          if (parts.some((part) => part.type === "refusal"))
+            throw new PlanError("ChatGPT could not complete that request.", 422);
+          const final = parts
+            .map((part) => (part.type === "output_text" ? part.text : ""))
+            .join("");
+          const text = final.trim() || deltas.trim();
           if (!text)
-            throw new PlanError("The model returned no design. Try a different model.", 502);
+            throw new PlanError("The model returned no design. Try a different model.", 502, true);
           return text;
         }
       }
@@ -132,7 +138,7 @@ export async function getModel(
         throw new PlanError("Couldn’t reach ChatGPT.", 502, true);
       if (error instanceof PlanError) throw error;
       if (error instanceof OpenAI.APIError) throw failure(error.status, error.code);
-      if (error instanceof TypeError)
+      if (error instanceof TypeError || error instanceof SyntaxError)
         throw new PlanError("The connection to ChatGPT was interrupted.", 502, true);
       throw failure();
     } finally {

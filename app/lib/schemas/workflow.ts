@@ -20,10 +20,11 @@ export const CatalogSchema = z.object({ ticket: text, models: z.array(ModelChoic
 
 export const checkpointLimit = 256 * 1024;
 const checkpoint = text.max(checkpointLimit);
+const retryCount = z.number().int().min(0).max(maxRetries);
 export const DesignRequestSchema = z.object({
   selection: SelectionSchema,
   checkpoint: checkpoint.optional(),
-  retriesUsed: z.number().int().min(0).max(maxRetries).optional(),
+  retriesUsed: retryCount.optional(),
   messages: z
     .array(
       z.discriminatedUnion("type", [UserMessageSchema, QuestionMessageSchema, PlanMessageSchema]),
@@ -35,7 +36,7 @@ export const DesignRequestSchema = z.object({
 export const DiagramRequestSchema = z.object({
   selection: SelectionSchema,
   checkpoint: checkpoint.optional(),
-  retriesUsed: z.number().int().min(0).max(maxRetries).optional(),
+  retriesUsed: retryCount.optional(),
   plan: PlanSchema,
   review: text.max(4000),
 });
@@ -47,10 +48,7 @@ export const ModelInputSchema = z.object({
 
 const meta = { id: true, timestamp: true } as const;
 export const AgentStateSchema = z.enum(["thinking", "researching", "validating"]);
-export const ProgressSchema = z.discriminatedUnion("type", [
-  z.object({ type: z.literal("state"), state: AgentStateSchema }),
-  z.object({ type: z.literal("retry"), attempt: z.number().int().min(1).max(maxRetries) }),
-  z.object({ type: z.literal("done") }),
+const DesignMessageSchema = z.discriminatedUnion("type", [
   SystemMessageSchema.omit(meta),
   ResearchMessageSchema.omit(meta),
   QuestionMessageSchema.omit({ timestamp: true }),
@@ -59,8 +57,34 @@ export const ProgressSchema = z.discriminatedUnion("type", [
     review: AgentDReviewResponseSchema.extend({ status: z.literal("approved") }),
   }),
   AgentDReviewResponseSchema.extend({ type: z.literal("review") }),
-  ErrorMessageSchema.omit(meta).extend({ resumable: z.boolean().optional() }),
 ]);
+const RequestErrorSchema = ErrorMessageSchema.omit(meta).extend({
+  resumable: z.boolean().optional(),
+});
+export const ProgressSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("state"), state: AgentStateSchema }),
+  z.object({ type: z.literal("retry"), attempt: z.number().int().min(1).max(maxRetries) }),
+  z.object({ type: z.literal("done") }),
+  DesignMessageSchema,
+  RequestErrorSchema,
+]);
+
+// Step responses never expose provisional drafts. A completed plan still
+// requires the same explicit reviewer approval as the streaming protocol.
+export const DesignStepSchema = z.object({
+  retriesUsed: retryCount,
+  result: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("next"), checkpoint, state: AgentStateSchema }),
+    z.object({
+      type: z.literal("done"),
+      messages: z
+        .array(DesignMessageSchema)
+        .min(1)
+        .refine((items) => items.at(-1)?.type !== "research"),
+    }),
+    RequestErrorSchema.extend({ checkpoint: checkpoint.optional() }),
+  ]),
+});
 
 export const StreamEventSchema = z.discriminatedUnion("type", [
   ProgressSchema,
