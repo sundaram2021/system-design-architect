@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="56" viewBox="0 0 360 56" role="img" aria-labelledby="title">
+  <title id="title">Design Void</title>
+  <g stroke="#f88015" stroke-width="1.5" fill="none">
+    <path d="M9 28H96M31 10H50Q55 10 59 15L65 23Q69 28 74 28M31 46H50Q55 46 59 41L65 33Q69 28 74 28"/>
+    <path d="M351 28H264M329 10H310Q305 10 301 15L295 23Q291 28 286 28M329 46H310Q305 46 301 41L295 33Q291 28 286 28"/>
+    <g fill="#111">
+      <circle cx="9" cy="28" r="4"/><circle cx="31" cy="10" r="3"/><circle cx="31" cy="46" r="3"/>
+      <circle cx="351" cy="28" r="4"/><circle cx="329" cy="10" r="3"/><circle cx="329" cy="46" r="3"/>
+    </g>
+    <rect x="90" y="5" width="180" height="46" rx="12" fill="#111" stroke="#a64b10"/>
+    <path d="M106 24L118 18L130 24H106M109 27V35M115 27V35M121 27V35M127 27V35M106 38H130" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"/>
+  </g>
+  <text x="141" y="34" font-family="Arial,Helvetica,sans-serif" fill="#fafafa" font-size="16" letter-spacing="-.25" font-weight="bold">DESIGN <tspan fill="#ff801a">VOID</tspan></text>
+</svg>

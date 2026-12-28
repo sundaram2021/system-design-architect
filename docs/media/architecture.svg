@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 526" width="1120" height="526" role="img" aria-labelledby="title desc">
+  <title id="title">System Design Architect application architecture</title>
+  <desc id="desc">The browser talks to three Next.js routes. The ChatGPT route manages sign-in and available models. The design route plans and reviews the system using the selected model and optional Exa research. After approval the canvas route arranges components with the same model. React Flow renders the graph and exports a PNG locally.</desc>
+  <defs>
+    <pattern id="grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M28 0H0V28" fill="none" stroke="#fff" stroke-opacity=".045"/>
+    </pattern>
+    <radialGradient id="bg" cx=".5" cy=".45" r=".7">
+      <stop stop-color="#24190f"/><stop offset="1" stop-color="#0b0b0c"/>
+    </radialGradient>
+    <linearGradient id="node" x2="0" y2="1">
+      <stop stop-color="#1e1e1f"/><stop offset="1" stop-color="#151516"/>
+    </linearGradient>
+    <linearGradient id="api" x2="1" y2="1">
+      <stop stop-color="#352312"/><stop offset="1" stop-color="#21180f"/>
+    </linearGradient>
+    <marker id="arrow" markerWidth="6" markerHeight="6" refX="5" refY="3" orient="auto-start-reverse">
+      <path d="M0 0L5 3L0 6" fill="none" stroke="#ff9f36" stroke-linejoin="round"/>
+    </marker>
+    <style>
+      text {font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;fill:#f7f5f3}
+      .head {font-size:15px;letter-spacing:2.4px;font-weight:700;fill:#c3bcb4}
+      .title {font-weight:650;font-size:22px}
+      .sub {font-size:17px;fill:#bebbb8}
+      .route {font-family:"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:21px;fill:#ffb75c;font-weight:700}
+      .wire {stroke:#ff9f36;stroke-width:2;fill:none;marker-end:url(#arrow);stroke-linecap:round;stroke-linejoin:round}
+      .icon {stroke:#ffad50;stroke-width:2.2;fill:none;stroke-linejoin:round;stroke-linecap:round}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="1118" height="524" rx="22" fill="url(#bg)" stroke="#393532" stroke-width="2"/>
+  <rect x="1" y="1" width="1118" height="524" rx="22" fill="url(#grid)"/>
+
+  <g text-anchor="middle" class="head">
+    <text x="170" y="51" class="head">BROWSER</text>
+    <text x="555" y="51" class="head">NEXT.JS SERVER</text>
+    <text x="950" y="51" class="head">SERVICES</text>
+  </g>
+  <g fill="url(#node)" stroke="#494542" stroke-width="1.4">
+    <rect x="34" y="78" width="272" height="104" rx="15"/>
+    <rect x="34" y="224" width="272" height="104" rx="15"/>
+    <rect x="34" y="388" width="272" height="104" rx="15"/>
+    <rect x="814" y="78" width="272" height="104" rx="15"/>
+    <rect x="814" y="224" width="272" height="104" rx="15"/>
+    <rect x="814" y="388" width="272" height="104" rx="15"/>
+  </g>
+  <g fill="url(#api)" stroke="#965621" stroke-width="1.5">
+    <rect x="395" y="78" width="320" height="104" rx="15"/>
+    <rect x="395" y="224" width="320" height="104" rx="15"/>
+    <rect x="395" y="388" width="320" height="104" rx="15"/>
+  </g>
+  <g class="wire" marker-start="url(#arrow)">
+    <path d="M317 130H384"/><path d="M317 276H384"/><path d="M317 440H384"/>
+    <path d="M726 130H803"/><path d="M726 276H803" stroke-dasharray="4 7"/>
+    <path d="M726 440H803"/><path d="M726 306H755Q768 306 768 319V395Q768 408 781 408H803"/>
+  </g>
+  <path class="wire" d="M78 329V377"/>
+  <text x="94" y="363" style="fill:#ffc079;font-size:16px;font-weight:600">Approve plan</text>
+
+  <!-- Browser controls -->
+  <g class="icon">
+    <g transform="translate(57 114)">
+      <rect x="2" y="4" width="31" height="24" rx="4"/><path d="M2 11H33M8 8H9M14 8H15M10 19L14 23L24 15"/>
+    </g>
+    <path d="M62 262H87Q90 262 90 266V280Q90 284 86 284H73L64 291V284H62Q59 284 59 280V266Q59 262 62 262ZM66 270H83M66 276H77"/>
+    <g transform="translate(58 425)">
+      <rect x="11" y="0" width="12" height="9" rx="2"/><rect x="0" y="21" width="12" height="9" rx="2"/><rect x="22" y="21" width="12" height="9" rx="2"/>
+      <path d="M17 9V15H6V21M17 15H28V21"/>
+    </g>
+  </g>
+  <text x="108" y="125" class="title">Sign in</text>
+  <text x="108" y="152" class="sub">Choose a model</text>
+  <text x="108" y="271" class="title">Design chat</text>
+  <text x="108" y="298" class="sub">Review the plan</text>
+  <text x="108" y="435" class="title">React Flow</text>
+  <text x="108" y="462" class="sub">Edit and export PNG</text>
+
+  <!-- Next.js route handlers -->
+  <g text-anchor="middle">
+    <text x="555" y="125" class="route">/api/chatgpt</text>
+    <text x="555" y="152" class="sub">Session and model catalog</text>
+    <text x="555" y="271" class="route">/api/design</text>
+    <text x="555" y="298" class="sub">Research, draft and review</text>
+    <text x="555" y="435" class="route">/api/canvas</text>
+    <text x="555" y="462" class="sub">Layout and final checks</text>
+  </g>
+
+  <!-- External services -->
+  <g class="icon">
+    <path d="M854 113L868 119V130Q868 141 854 147Q840 141 840 130V119ZM847 130L852 135L861 125"/>
+    <circle cx="851" cy="273" r="12"/><path d="M860 282L869 291M839 273H863M851 261Q841 273 851 285Q861 273 851 261"/>
+    <path d="M854 423L859 435L871 440L859 445L854 457L849 445L837 440L849 435Z"/>
+  </g>
+  <text x="886" y="125" class="title">OpenAI</text>
+  <text x="886" y="152" class="sub">Device sign-in</text>
+  <text x="886" y="271" class="title">Exa</text>
+  <text x="886" y="298" class="sub">Optional web search</text>
+  <text x="886" y="435" class="title">ChatGPT</text>
+  <text x="886" y="462" class="sub">Selected model</text>
+</svg>
