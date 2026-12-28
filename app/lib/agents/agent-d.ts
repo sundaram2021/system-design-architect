@@ -25,7 +25,7 @@ Summary: ${plan.summary}
 ${plan.components
   .map(
     (c) =>
-      `- Name: ${c.name} (${c.type})\n  Tech: ${c.technologies.join(", ")}\n  Desc: ${c.description}\n  Connects to: ${c.connections.join(", ")}`,
+      `- ${c.id}: ${c.name} (${c.type})\n  Tech: ${c.technologies.join(", ")}\n  Desc: ${c.description}\n  Connects to: ${c.connections.join(", ")}`,
   )
   .join("\n")}
 

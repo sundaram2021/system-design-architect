@@ -30,16 +30,17 @@ export function buildConversationHistory(context: ConversationContext): string {
   const parts: string[] = [];
   const relevantMessages = extractCurrentConversation(context.messages);
 
-  let questionCount = 0;
-  let userAnswerCount = 0;
-
   relevantMessages.forEach((msg) => {
     if (msg.type === "user") {
       parts.push(`User: ${msg.content}`);
-      userAnswerCount++;
     } else if (msg.type === "question") {
       parts.push(`Architect asked: ${msg.question}`);
-      questionCount++;
+      if (msg.options.length) {
+        const choices = msg.options.map(({ label, description }) =>
+          description ? label + " (" + description + ")" : label,
+        );
+        parts.push("Choices: " + JSON.stringify(choices));
+      }
     } else if (msg.type === "plan") {
       parts.push(`Prior architecture: ${JSON.stringify(msg.plan)}`);
     } else if (msg.type === "research") {
@@ -58,13 +59,6 @@ export function buildConversationHistory(context: ConversationContext): string {
       parts.push(`Recommendation: ${r.recommendation}`);
     });
   }
-
-  parts.push("\n--- STATUS ---");
-  parts.push(`Questions asked: ${questionCount}`);
-  parts.push(`User answers received: ${userAnswerCount}`);
-  parts.push(
-    `Research available: ${context.researchResults && context.researchResults.length > 0 ? "YES" : "NO"}`,
-  );
 
   return parts.join("\n");
 }

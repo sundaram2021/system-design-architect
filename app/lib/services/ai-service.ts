@@ -11,9 +11,18 @@ export async function designModel(
 ) {
   const generate = await getModel(selection, signal, onRetry);
   // Every model call must provide its own output contract, including repair attempts.
-  return async <T>(instructions: string, prompt: string, schema: z.ZodType<T>) => {
-    const input = ModelInputSchema.parse({ instructions, prompt });
-    const raw = await generate(input.instructions, [{ role: "user", content: input.prompt }]);
+  return async <T>(
+    instructions: string,
+    prompt: string,
+    schema: z.ZodType<T>,
+    effort: "low" | "medium" = "medium",
+  ) => {
+    const input = ModelInputSchema.parse({ instructions, prompt, effort });
+    const raw = await generate(
+      input.instructions,
+      [{ role: "user", content: input.prompt }],
+      input.effort,
+    );
     return parseJsonSafely(raw, schema);
   };
 }

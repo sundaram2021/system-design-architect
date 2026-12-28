@@ -312,3 +312,161 @@ test("invalid agent payloads cannot create an approved plan or broken diagram", 
   );
   assert.equal((await post("canvas", { selection, review: 123, plan })).status, 400);
 });
+
+const streamHeaders = { accept: "application/x-ndjson" };
+const questionTurn = (content) => [
+  { type: "user", content: "Build a record store", id: "start", timestamp: 1 },
+  {
+    type: "question",
+    id: "q",
+    timestamp: 2,
+    question: "What should it store?",
+    allowCustom: true,
+    answered: true,
+    options: [
+      { id: "a", label: "Receipts" },
+      { id: "b", label: "Invoices" },
+      { id: "c", label: "All of the above" },
+    ],
+  },
+  { type: "user", content, id: "answer", timestamp: 3 },
+];
+const snapshots = (events) => events.filter((event) => event.type === "checkpoint");
+async function streamClient() {
+  const { auth, login, post } = tab();
+  const { ticket } = await auth("models", await login());
+  const selection = { ticket, model: "chosen" };
+  async function stream(route, data) {
+    const response = await post(route, { selection, ...data }, streamHeaders);
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("content-type"), /application\/x-ndjson/);
+    return (await response.text())
+      .split("\n")
+      .filter(Boolean)
+      .map((line) => JSON.parse(line));
+  }
+  return { stream, post, selection };
+}
+
+test(
+  "a slow model sends headers and a keepalive before any content",
+  { timeout: 20000 },
+  async () => {
+    const { post, selection } = await streamClient();
+    const messages = [{ id: "request", timestamp: 1, type: "user", content: "slow-question" }];
+    const start = Date.now();
+    const response = await post("design", { selection, messages }, streamHeaders);
+    const reader = response.body.getReader();
+    const first = await reader.read();
+    assert.equal(new TextDecoder().decode(first.value), "\n");
+    assert.ok(Date.now() - start < 3000, "First byte should not wait for the model.");
+    const keepalive = await reader.read();
+    assert.equal(new TextDecoder().decode(keepalive.value), "\n");
+    let rest = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      rest += new TextDecoder().decode(value);
+    }
+    assert.deepEqual(
+      rest
+        .trim()
+        .split("\n")
+        .map((line) => JSON.parse(line).type),
+      ["checkpoint", "question", "done"],
+    );
+  },
+);
+
+test("retry after a disconnect resumes on the other worker with the same answer", async () => {
+  const { stream } = await streamClient();
+  const messages = questionTurn("All of the above");
+  const first = await stream("design", { messages });
+  const stages = snapshots(first);
+  assert.equal(stages.length, 4);
+  // The tab lost the stream after receiving a validated draft, before review.
+  const { checkpoint } = stages[2];
+  assert.doesNotMatch(checkpoint, /Invoices|Postgres|test-access|record store/i);
+  const retry = await stream("design", { messages, checkpoint });
+  assert.equal(snapshots(retry).length, 1, "only the reviewer should run");
+  assert.equal(retry.filter((e) => e.type === "research").length, 1);
+  assert.equal(retry.filter((e) => e.type === "plan").length, 1);
+  const { plan, review } = retry.find((e) => e.type === "plan");
+  assert.equal(review.status, "approved");
+  assert.equal(retry.at(-1).type, "done");
+  const data = { plan, review: review.feedback };
+  const canvas = await stream("canvas", data);
+  const [layout, final] = snapshots(canvas);
+  const resumed = await stream("canvas", { ...data, checkpoint: layout.checkpoint });
+  assert.equal(snapshots(resumed).length, 1);
+  assert.deepEqual(resumed.at(-2), canvas.at(-2));
+  const replay = await stream("canvas", { ...data, checkpoint: final.checkpoint });
+  assert.deepEqual(
+    replay.map((e) => e.type),
+    ["diagram", "done"],
+  );
+  assert.equal(replay[0].diagram.nodes.length, 2);
+});
+
+test("interrupted reviews are never cached or converted to an approval", async () => {
+  const { stream } = await streamClient();
+  const messages = questionTurn("interrupt-review");
+  const first = await stream("design", { messages });
+  assert.equal(snapshots(first).length, 3);
+  const retry = await stream("design", {
+    messages,
+    checkpoint: snapshots(first).at(-1).checkpoint,
+  });
+  assert.equal(snapshots(retry).length, 0);
+  for (const events of [first, retry]) {
+    assert.equal(events.at(-1).type, "error");
+    assert.equal(events.at(-1).status, 502);
+    assert.ok(!events.some((e) => e.type === "plan" || e.type === "done"));
+  }
+});
+
+test("a checkpoint cannot carry work to another conversation or tab", async () => {
+  const { stream } = await streamClient();
+  const messages = [questionTurn("A")[0]];
+  const [{ checkpoint }] = snapshots(await stream("design", { messages }));
+  const repeat = await stream("design", { messages, checkpoint });
+  assert.deepEqual(
+    repeat.map((e) => e.type),
+    ["question", "done"],
+  );
+  const other = await streamClient();
+  for (const result of [
+    await stream("design", {
+      messages: [{ ...messages[0], content: "Other service" }],
+      checkpoint,
+    }),
+    await stream("design", { messages, checkpoint: checkpoint.slice(0, -10) }),
+    await other.stream("design", { messages, checkpoint }),
+  ]) {
+    assert.equal(snapshots(result).length, 1);
+    assert.equal(result.at(-1).type, "done");
+  }
+});
+
+test("a clear request can go directly to review without forced questions or research", async () => {
+  const { stream } = await streamClient();
+  const messages = [{ id: "request", timestamp: 1, type: "user", content: "simple-service" }];
+  const events = await stream("design", { messages });
+  assert.deepEqual(
+    events.map((event) => event.type),
+    ["checkpoint", "state", "checkpoint", "plan", "done"],
+  );
+  assert.equal(events[1].state, "validating");
+  assert.equal(events[3].review.status, "approved");
+  assert.equal(events[3].status, "pending");
+});
+
+test("a silent provider times out before the turn deadline", { timeout: 60000 }, async () => {
+  const { stream } = await streamClient();
+  const messages = [{ id: "request", timestamp: 1, type: "user", content: "test-stalled" }];
+  const events = await stream("design", { messages });
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, "error");
+  assert.equal(events[0].status, 504);
+  assert.match(events[0].message, /took too long/);
+});

@@ -1,6 +1,6 @@
 # System Design Architect
 
-Turn a short system description into a reviewed architecture plan and an interactive diagram. Answer follow-up questions, inspect research and review feedback, then approve the plan. Drag components to refine the layout and export the diagram as a PNG.
+Turn a short system description into a reviewed architecture plan and an interactive diagram. Answer any follow-up questions, inspect the review and any research, then approve the plan. Drag components to refine the layout and export the diagram as a PNG.
 
 ## Quick start
 
@@ -30,12 +30,14 @@ The catalog comes from the connected account. The app keeps provider ordering, h
 
 ## Workflow
 
-The architect coordinates specialist tasks with LangChain runnables and the OpenAI Responses SDK. The chat shows progress while each step runs.
+The architect coordinates specialist tasks with LangChain runnables and the OpenAI Responses SDK. A clear request can go straight to a draft and independent review. For missing requirements the architect can ask up to two questions for a new design or one for a follow-up. Both the architect and reviewer see the original choices so answers like “All of the above” keep their meaning.
+
+When the selected model advertises low reasoning effort, the app requests it for the initial decision, research summaries and layout proposal. Drafting after research, revisions, independent review and final diagram checks use the SDK default. The app keeps your chosen model throughout the turn.
 
 ```mermaid
 flowchart TD
   U[Requirements] --> A[Architect]
-  A -->|Questions| U
+  A -->|Missing details| U
   A -->|Up to three topics| R[Parallel researchers]
   R -->|Findings| A
   A -->|Draft| V[Reviewer]
@@ -67,7 +69,9 @@ The orchestrator checks that each approved component appears exactly once. Inval
 
 - **Temporary failures.** A catalog request, design turn or diagram request can retry up to twice across its model calls. A turn shares the budget across parallel agents. Backoff includes jitter and respects short `Retry-After` delays. Network failures before a response and HTTP 408, 500, 502, 503 and 504 are eligible.
 - **No automatic replay.** Sign-in, token exchange, cancellation, permission errors, quota limits and interrupted generation streams are excluded. Retry delays above four seconds are left for manual recovery. A completed but malformed model answer can trigger one schema repair attempt.
-- **Retry request** resubmits the failed turn without duplicating your message. **Retry diagram** reuses the approved plan. Partial results are discarded. **Stop** cancels pending work. An already processed call may still consume quota.
+- **Retry request** and **Retry diagram** pick up from the latest completed step received by this tab. For example, a dropped review can reuse the research and draft. A dropped diagram can reuse the layout. Partial model responses never count as completed work. The chat and canvas update only after a complete result. **Stop** cancels pending work. An already processed call may still consume quota.
+- **Recovery across workers.** Each checkpoint is encrypted, expires after 30 minutes and is tied to the tab session, model and exact request. The tab keeps it only in memory while work is pending or retryable. Switching models or signing in again starts a fresh run. A missing, invalid or expired checkpoint also starts over. Snapshots above 256 KiB are skipped.
+- **Slow responses.** The browser requests a stream for both design and canvas. The server sends a blank line immediately after validating access and every eight seconds during generation. A model call times out after 45 seconds without a provider event or 120 seconds total. Proxies should pass through streaming responses without buffering.
 - **Reconnect** restores access after session expiry while the design stays in the open tab. The profile button contains **Sign out**. Refreshing the page, closing it or signing out clears the design. Browsers control reload warnings and may suppress them on mobile.
 
 ## Deployment and privacy
@@ -92,4 +96,4 @@ npm run build
 npm test
 ```
 
-Integration tests alternate requests between two production servers with simulated OpenAI and Exa responses. They cover consent, session renewal and isolation, model discovery, agent handoffs, malformed output, interrupted streams and retry limits. Live account eligibility, quota accounting and provider latency need separate verification.
+Integration tests alternate requests between two production servers with simulated OpenAI and Exa responses. They cover consent, session renewal and isolation, model discovery, agent handoffs, malformed output, interrupted streams, keepalives, cross-worker recovery, checkpoint isolation and retry limits. Live account eligibility, quota accounting and provider latency need separate verification.

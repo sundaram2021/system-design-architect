@@ -15,72 +15,40 @@ import {
 } from "../schemas/agent-responses";
 import { buildConversationHistory, countQuestionsInConversation } from "./agent-b-context";
 
-function getOrchestrationInstruction(
-  hasFeedback: boolean,
-  hasResearch: boolean,
-  questionCount: number,
-  phase: ArchitectInput["phase"],
-): { instruction: string; validFormats: string } {
-  const minQuestions = phase === "initial_design" ? 4 : 1;
-  const maxQuestions = 5;
-
-  if (hasFeedback) {
-    return {
-      instruction:
-        "You received VALIDATOR FEEDBACK. Do not overcomplicate. Address the feedback with realistic, simple changes and generate the plan.",
-      validFormats: "plan",
-    };
-  }
-  if (hasResearch) {
-    return {
-      instruction:
-        "Generate a realistic, practical architectural plan (3-6 core components). Do NOT over-engineer.",
-      validFormats: "plan",
-    };
-  }
-  if (questionCount >= maxQuestions) {
-    return {
-      instruction:
-        "Maximum questions asked. Request realistic technology research. Return research_needed.",
-      validFormats: "out_of_scope, research_needed",
-    };
-  }
-  if (questionCount < minQuestions) {
-    return {
-      instruction: `Ask ONE clear question about FUNCTIONAL requirements (${questionCount}/${minQuestions} asked).`,
-      validFormats: "out_of_scope, question",
-    };
-  }
-  return {
-    instruction:
-      "Either ask ONE more functional question or proceed to research_needed if context is sufficient.",
-    validFormats: "out_of_scope, question, research_needed",
-  };
-}
-
 export async function orchestrate(
   generate: DesignModel,
   input: ArchitectInput,
 ): Promise<AgentBResponse> {
-  const { task: userMessage, context, phase } = ArchitectInputSchema.parse(input);
+  const { task, context, phase } = ArchitectInputSchema.parse(input);
   const conversationHistory = buildConversationHistory(context);
   const questionCount = countQuestionsInConversation(context.messages);
   const hasResearch = Boolean(context.researchResults && context.researchResults.length > 0);
   const hasFeedback = context.messages.some(
     (m) => m.type === "system" && m.content.includes("FEEDBACK"),
   );
-  const { instruction, validFormats } = getOrchestrationInstruction(
-    hasFeedback,
-    hasResearch,
-    questionCount,
-    phase,
-  );
-
-  const prompt = `## CONVERSATION HISTORY\n${conversationHistory}\n\n## CURRENT USER MESSAGE\n${userMessage}\n\n## INSTRUCTION\n${instruction}\n\nRemember: Valid JSON format. Valid types: ${validFormats}.`;
+  const drafting = hasFeedback || hasResearch;
+  const canAsk = questionCount < (phase === "initial_design" ? 2 : 1);
+  const validFormats = drafting
+    ? ["plan"]
+    : ["out_of_scope", "research_needed", "plan", ...(canAsk ? ["question"] : [])];
+  const instruction = drafting
+    ? task
+    : [
+        canAsk
+          ? "Ask only about a missing requirement that changes the design."
+          : "No further questions. Make reasonable assumptions.",
+        "Return a plan directly for a straightforward, well-specified design or change. Otherwise use research_needed for real technology decisions.",
+      ].join(" ");
+  const prompt = `## CONVERSATION HISTORY\n${conversationHistory}\n\n## INSTRUCTION\n${instruction}\nAllowed types: ${validFormats.join(", ")}.`;
 
   for (const input of [prompt, `${prompt}\nReturn only valid JSON for: ${validFormats}.`]) {
-    const parsed = await generate(AGENT_B_SYSTEM_PROMPT, input, AgentBResponseSchema);
-    if (!parsed.success || ((hasFeedback || hasResearch) && parsed.data.type !== "plan")) continue;
+    const parsed = await generate(
+      AGENT_B_SYSTEM_PROMPT,
+      input,
+      AgentBResponseSchema,
+      drafting ? "medium" : "low",
+    );
+    if (!parsed.success || !validFormats.includes(parsed.data.type)) continue;
     return parsed.data;
   }
   throw new PlanError(

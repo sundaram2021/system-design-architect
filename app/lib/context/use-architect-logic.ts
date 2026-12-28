@@ -10,14 +10,14 @@ import type {
   DiagramRequest,
 } from "../schemas/workflow";
 import type { Canvas } from "../schemas/canvas";
-import { checkResponse, readCanvas, readProgress } from "./design-response";
+import { checkResponse, readProgress } from "./design-response";
 
 const welcome: Message = {
   id: "welcome",
   type: "system",
   timestamp: 0,
   content:
-    "What are we designing? Describe the system and who will use it. I’ll ask a few questions before drawing the architecture.",
+    "What are we designing? Describe the system and who will use it. I’ll ask about any missing details before drawing the architecture.",
 };
 
 type Job =
@@ -65,6 +65,7 @@ export function useArchitectLogic() {
       const controller = new AbortController();
       const timeout = AbortSignal.timeout(170_000);
       const signal = AbortSignal.any([controller.signal, timeout]);
+      let checkpoint = job.data.checkpoint;
       pending.current = controller;
       failed.current = null;
       setProblem(null);
@@ -74,20 +75,22 @@ export function useArchitectLogic() {
         signal.throwIfAborted();
         const response = await fetch("/api/" + job.route, {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: { "Content-Type": "application/json", Accept: "application/x-ndjson" },
+          cache: "no-store",
           body: JSON.stringify({ ...job.data, selection }),
           signal,
         });
         await checkResponse(response);
-        if (job.route === "design") {
-          const events = await readProgress(response, (event) => {
-            if (!signal.aborted) add(event);
-          });
-          signal.throwIfAborted();
-          for (const event of events) add(event);
+        const result = await readProgress(response, job.route, (event) => {
+          if (signal.aborted) return;
+          if (event.type === "checkpoint") checkpoint = event.checkpoint;
+          else add(event);
+        });
+        signal.throwIfAborted();
+        if (result.route === "design") {
+          for (const event of result.messages) add(event);
         } else {
-          const diagram = await readCanvas(response);
-          signal.throwIfAborted();
+          const { diagram } = result;
           setCanvas(diagram);
           bump((id) => id + 1);
           add({ type: "canvas", status: "complete", message: diagram.summary });
@@ -104,11 +107,14 @@ export function useArchitectLogic() {
             ? "This step timed out. Try again."
             : error instanceof SessionError
               ? error.message
-              : error instanceof SyntaxError
-                ? "The response was incomplete. Retry this step."
-                : "Connection interrupted. Check your network and retry.";
+              : !navigator.onLine
+                ? "You’re offline. Reconnect and retry this step."
+                : "Couldn’t reach the design server. Retry this step.";
         const retryable = ![400, 403, 413].includes(status);
-        if (retryable) failed.current = job;
+        if (retryable) {
+          job.data.checkpoint = checkpoint;
+          failed.current = job;
+        }
         setProblem({ route: job.route, message, retryable });
       } finally {
         if (pending.current === controller) {

@@ -55,6 +55,7 @@ export type Session = {
   record: StoredSession;
   end: number;
   allowed?: string[];
+  lowEffortModels?: string[];
 };
 
 function cookieName(id: string, origin: string) {

@@ -101,7 +101,12 @@ globalThis.fetch = async (input, init) => {
           : []),
         { slug: "first", visibility: "list", display_name: "First Model" },
         { slug: "hidden", visibility: "hide", display_name: "Internal" },
-        { slug: "chosen", visibility: "list", display_name: "Chosen Model" },
+        {
+          slug: "chosen",
+          visibility: "list",
+          display_name: "Chosen Model",
+          supported_reasoning_levels: [{ effort: "low" }, { effort: "medium" }],
+        },
         { slug: "chosen", display_name: "Duplicate" },
         { slug: "disabled", available: false },
         { slug: "", display_name: "Missing identifier" },
@@ -127,6 +132,24 @@ globalThis.fetch = async (input, init) => {
     return new Response(null, { status: 400 });
   }
   const content = JSON.stringify(body.input);
+  const routing =
+    body.instructions.includes("expert system architect") && !content.includes("RESEARCH DATA");
+  const quick =
+    routing ||
+    body.instructions.includes("Research Analyst") ||
+    body.instructions.includes("visual diagram generator");
+  if (body.reasoning?.effort !== (quick ? "low" : "medium"))
+    throw new Error("Unexpected reasoning effort");
+  if (
+    content.includes("All of the above") &&
+    (!content.includes("Receipts") || !content.includes("Invoices"))
+  )
+    return new Response(null, { status: 400 });
+  if (content.includes("interrupt-review") && body.instructions.includes("Principal Architect"))
+    return new Response('data: {"type":"response.output_text.delta","delta":"partial"}\n\n', {
+      headers: { "Content-Type": "text/event-stream" },
+    });
+  if (content.includes("slow-question")) await new Promise((resolve) => setTimeout(resolve, 8500));
   const scenario = content.match(
     /test-(?:network|permanent|recover|long-wait|unavailable|auth-error|bad-request|stalled|layout-retry)/,
   )?.[0];

@@ -66,7 +66,7 @@ export function answer({ instructions, input }) {
       summary: "The API stores records in Postgres.",
     });
   }
-  if (input[0].content.includes("RESEARCH DATA"))
+  if (content.includes("RESEARCH DATA") || content.includes("simple-service"))
     return JSON.stringify({
       type: "plan",
       data: {

@@ -13,7 +13,7 @@ export async function proposeLayout(
     flows: plan.dataFlow,
   });
   const schema = LayoutSchema.refine(({ rows }) => coversPlan(plan, rows));
-  const result = await generate(AGENT_C_SYSTEM_PROMPT, prompt, schema);
+  const result = await generate(AGENT_C_SYSTEM_PROMPT, prompt, schema, "low");
   // The orchestrator can reconstruct a layout. Never pass malformed rows to it.
   return result.success ? result.data.rows : null;
 }

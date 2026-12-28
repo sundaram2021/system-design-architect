@@ -51,6 +51,7 @@ export function connection(
   let record = session?.record;
   let cookie = session?.sdkCookie || "";
   const labels = new Map<string, string>();
+  const lowEffortModels = new Set<string>();
   const sdk = createChatGPTHandler({
     secret: serverSecret(),
     // Refresh early on /renew, where the updated record can return to the tab.
@@ -85,7 +86,7 @@ export function connection(
       // Only model discovery and generation are eligible. Never replay a login or a token exchange.
       const response = generation || catalog ? await retry(attempt, signal) : await attempt();
       if (catalog && response.ok) {
-        const models = visibleModels(await response.json().catch(() => null));
+        const models = visibleModels(await response.json().catch(() => null), lowEffortModels);
         for (const item of models) labels.set(item.slug, item.display_name);
         return Response.json({ models });
       }
@@ -123,7 +124,13 @@ export function connection(
   }
   function snapshot(end: number): Session {
     if (!cookie || !record || record.tokensPlain) throw expired();
-    return { sdkCookie: cookie, record, end, allowed: session?.allowed };
+    return {
+      sdkCookie: cookie,
+      record,
+      end,
+      allowed: session?.allowed,
+      lowEffortModels: labels.size ? [...lowEffortModels] : session?.lowEffortModels,
+    };
   }
   async function models() {
     const ids = await sdk.getModels(request("/models"));

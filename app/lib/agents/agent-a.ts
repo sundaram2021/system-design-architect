@@ -29,7 +29,7 @@ export async function performResearch(
     prompt,
     prompt + "\nReturn JSON with a non-empty summary and recommendation.",
   ]) {
-    const parsed = await generate(AGENT_A_SUMMARY_PROMPT, input, ResearchSummarySchema);
+    const parsed = await generate(AGENT_A_SUMMARY_PROMPT, input, ResearchSummarySchema, "low");
     if (parsed.success)
       return AgentAResearchResultSchema.parse({ ...parsed.data, sources: search.sources });
   }

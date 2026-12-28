@@ -69,21 +69,31 @@ export async function getModel(
     logLevel: "off",
     fetchOptions: { cache: "no-store", redirect: "error" },
   });
-  return async (instructions: string, input: ResponseInput) => {
-    try {
-      signal.throwIfAborted();
+  return async (instructions: string, input: ResponseInput, effort: "low" | "medium") => {
+    // A connected but silent upstream should not consume the whole turn.
+    // Keep the overall deadline even when the provider emits progress events.
+    const stalled = new AbortController();
+    const idle = setTimeout(() => stalled.abort(), 45_000);
+    const callSignal = AbortSignal.any([signal, stalled.signal, AbortSignal.timeout(120_000)]);
+    const read = async () => {
+      callSignal.throwIfAborted();
       const stream = await client.responses.create(
         {
           model,
           instructions,
+          ...(effort === "low" && session.lowEffortModels?.includes(model)
+            ? { reasoning: { effort } }
+            : {}),
           input,
           store: false,
           stream: true,
         },
-        { signal },
+        { signal: callSignal },
       );
       let deltas = "";
       for await (const event of stream) {
+        callSignal.throwIfAborted();
+        idle.refresh();
         if (event.type === "response.output_text.delta") deltas += event.delta;
         if (event.type === "response.failed") throw failure(undefined, event.response.error?.code);
         if (event.type === "error") throw failure(undefined, event.code);
@@ -103,13 +113,25 @@ export async function getModel(
         }
       }
       throw new PlanError("The response ended early. Retry this step to continue.", 502);
+    };
+    // Abort the transport and release the caller even if a provider never
+    // resolves its fetch or stops delivering events without closing the body.
+    const cancelled = Promise.withResolvers<never>();
+    const abort = () => cancelled.reject(callSignal.reason);
+    callSignal.addEventListener("abort", abort, { once: true });
+    try {
+      return await Promise.race([read(), cancelled.promise]);
     } catch (error) {
-      if (signal.aborted || error instanceof OpenAI.APIConnectionTimeoutError) throw failure(504);
+      if (callSignal.aborted || error instanceof OpenAI.APIConnectionTimeoutError)
+        throw failure(504);
       if (error instanceof OpenAI.APIConnectionError)
         throw new PlanError("Couldn’t reach ChatGPT. Try this step again.", 502);
       if (error instanceof PlanError) throw error;
       if (error instanceof OpenAI.APIError) throw failure(error.status, error.code);
       throw failure();
+    } finally {
+      callSignal.removeEventListener("abort", abort);
+      clearTimeout(idle);
     }
   };
 }

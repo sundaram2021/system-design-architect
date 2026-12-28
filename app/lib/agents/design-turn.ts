@@ -1,17 +1,24 @@
 import { RunnableLambda } from "@langchain/core/runnables";
+import { buildConversationHistory } from "./agent-b-context";
 import { proposeLayout } from "./agent-c";
 import { finalizeDiagram, orchestrate } from "./agent-b";
 import { performResearch } from "./agent-a";
 import { validatePlan } from "./agent-d";
+import { runStep, type Step } from "../services/checkpoints";
+import {
+  AgentAResearchResultSchema,
+  AgentBResponseSchema,
+  AgentDReviewResponseSchema,
+  LayoutSchema,
+  type ConversationContext,
+  type ArchitectInput,
+  type Layout,
+  type ResearchInput,
+  type ReviewerInput,
+} from "../schemas/agent-responses";
+import { CanvasSchema } from "../schemas/canvas";
 import type { DesignModel } from "../services/ai-service";
 import type { Message, Plan } from "../schemas/message";
-import type {
-  ConversationContext,
-  ArchitectInput,
-  Layout,
-  ResearchInput,
-  ReviewerInput,
-} from "../schemas/agent-responses";
 import type { Progress } from "../schemas/workflow";
 
 export async function designTurn(
@@ -20,13 +27,11 @@ export async function designTurn(
   phase: ArchitectInput["phase"],
   emit: (event: Progress) => void,
   signal: AbortSignal,
+  step: Step,
 ) {
   const user = messages.at(-1);
   if (user?.type !== "user") throw new Error("Missing design request");
-  const goal = messages
-    .filter((m) => m.type === "user")
-    .map((m) => m.content)
-    .join("\n");
+  const goal = buildConversationHistory({ messages });
   const context: ConversationContext = { messages };
   // The model client is request-scoped and never part of runnable inputs or outputs.
   const architect = RunnableLambda.from((input: ArchitectInput) =>
@@ -35,8 +40,9 @@ export async function designTurn(
   const validator = RunnableLambda.from((input: ReviewerInput) =>
     validatePlan(generate, input),
   ).withConfig({ runName: "Reviewer" });
-  const ask = (task: ArchitectInput["task"]) => architect.invoke({ task, context, phase });
-  let result = await ask(user.content);
+  const ask = (stage: string, task: ArchitectInput["task"]) =>
+    step(stage, AgentBResponseSchema, () => architect.invoke({ task, context, phase }));
+  let result = await ask("decision", user.content);
   if (result.type === "research_needed") {
     const { queries, query, context: topic } = result.data;
     const terms = queries?.length ? queries.map((q) => q.query.trim()) : [query?.trim() || topic];
@@ -44,7 +50,11 @@ export async function designTurn(
     if (!unique.length) throw new Error("Missing research topic");
     emit({ type: "state", state: "researching" });
     const researcher = RunnableLambda.from(async (input: ResearchInput) => {
-      const research = await performResearch(generate, input, signal);
+      const research = await step(
+        "research-" + unique.indexOf(input.query),
+        AgentAResearchResultSchema,
+        () => performResearch(generate, input, signal),
+      );
       emit({
         type: "research",
         query: input.query,
@@ -58,7 +68,7 @@ export async function designTurn(
       { maxConcurrency: 3 },
     );
     emit({ type: "state", state: "thinking" });
-    result = await ask("Use the research to generate the plan.");
+    result = await ask("draft", "Use the research to generate the plan.");
   }
   if (result.type === "question") {
     emit({ type: "question", ...result.data });
@@ -73,7 +83,10 @@ export async function designTurn(
   // Keep review bounded. Never mark a failed or incomplete review as approved.
   for (let attempt = 0; attempt < 2; attempt++) {
     emit({ type: "state", state: "validating" });
-    const review = await validator.invoke({ plan: result.data, goal });
+    const plan = result.data;
+    const review = await step("review-" + attempt, AgentDReviewResponseSchema, () =>
+      validator.invoke({ plan, goal }),
+    );
     if (review.status === "approved") {
       emit({
         type: "plan",
@@ -95,17 +108,22 @@ export async function designTurn(
         content: `VALIDATOR FEEDBACK: ${review.feedback}\nDraft: ${JSON.stringify(result.data)}`,
       },
     ];
-    result = await ask("Address the review and revise the plan.");
+    result = await ask("revision", "Address the review and revise the plan.");
     if (result.type !== "plan") throw new Error("Missing revision");
   }
 }
 
-export function finishDesign(generate: DesignModel, plan: Plan, review: string) {
+export function finishDesign(
+  generate: DesignModel,
+  plan: Plan,
+  review: string,
+  step: Step = runStep,
+) {
   const layout = RunnableLambda.from((approved: Plan) =>
-    proposeLayout(generate, approved),
+    step("layout", LayoutSchema.shape.rows.nullable(), () => proposeLayout(generate, approved)),
   ).withConfig({ runName: "Diagram specialist" });
   const architect = RunnableLambda.from((proposedRows: Layout["rows"] | null) =>
-    finalizeDiagram(generate, { plan, review, proposedRows }),
+    step("diagram", CanvasSchema, () => finalizeDiagram(generate, { plan, review, proposedRows })),
   ).withConfig({ runName: "Architect final review" });
   return layout.pipe(architect).invoke(plan);
 }

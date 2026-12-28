@@ -1,6 +1,6 @@
 import { SessionError } from "../chatgpt/browser";
 import type { Canvas } from "../schemas/canvas";
-import type { Progress } from "../schemas/workflow";
+import type { Progress, StreamEvent } from "../schemas/workflow";
 
 const interrupted = () =>
   new SessionError("The response ended early. Retry this step to continue.", 502);
@@ -20,33 +20,30 @@ export async function checkResponse(response: Response) {
   );
 }
 
-export async function readCanvas(response: Response): Promise<Canvas> {
-  const [canvas, { CanvasSchema }] = await Promise.all([
-    response.json().catch(() => null),
-    import("../schemas/canvas"),
-  ]);
-  const result = CanvasSchema.safeParse(canvas);
-  if (!result.success) throw interrupted();
-  return result.data;
-}
-
-// Don't commit a plan, question or research to history until the turn finishes.
-// Otherwise a disconnected stream can leave a phantom plan or duplicate answers.
-export async function readProgress(response: Response, onEvent: (event: Progress) => void) {
-  if (!response.body) throw interrupted();
-  const { ProgressSchema } = await import("../schemas/workflow");
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+// A checkpoint is safe to keep mid-turn. Visible content stays provisional
+// until the matching terminal event, including when the user clicks Retry.
+export async function readProgress(
+  response: Response,
+  route: "design" | "canvas",
+  onEvent: (event: Extract<StreamEvent, { type: "state" | "retry" | "checkpoint" }>) => void,
+) {
+  if (!response.body || !response.headers.get("content-type")?.includes("application/x-ndjson"))
+    throw interrupted();
+  const { StreamEventSchema } = await import("../schemas/workflow");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
   let pending = "";
   const messages: Progress[] = [];
+  let diagram: Canvas | undefined;
   try {
     while (true) {
       const { done, value } = await reader.read();
       if (done) throw interrupted();
-      const lines = (pending + value).split("\n");
+      const lines = (pending + decoder.decode(value, { stream: true })).split("\n");
       pending = lines.pop() || "";
       for (const line of lines) {
         if (!line.trim()) continue;
-        const parsed = ProgressSchema.safeParse(JSON.parse(line));
+        const parsed = StreamEventSchema.safeParse(JSON.parse(line));
         if (!parsed.success) throw interrupted();
         const event = parsed.data;
         switch (event.type) {
@@ -54,25 +51,31 @@ export async function readProgress(response: Response, onEvent: (event: Progress
             throw new SessionError(event.message, event.status || 502);
           case "state":
           case "retry":
+          case "checkpoint":
             onEvent(event);
             break;
-          case "done":
-            if (!messages.length || messages.at(-1)?.type === "research") throw interrupted();
-            return messages;
-          case "research":
-          case "plan":
-          case "question":
-          case "review":
-          case "system":
-            messages.push(event);
+          case "diagram":
+            if (route !== "canvas" || diagram) throw interrupted();
+            diagram = event.diagram;
             break;
+          case "done":
+            if (route === "canvas") {
+              if (!diagram) throw interrupted();
+              return { route, diagram };
+            }
+            if (!messages.length || messages.at(-1)?.type === "research") throw interrupted();
+            return { route, messages };
           default:
-            throw interrupted();
+            if (route !== "design") throw interrupted();
+            messages.push(event);
         }
       }
     }
-  } finally {
+  } catch (error) {
     void reader.cancel().catch(() => {});
+    if (error instanceof SessionError) throw error;
+    throw interrupted();
+  } finally {
     reader.releaseLock();
   }
 }
