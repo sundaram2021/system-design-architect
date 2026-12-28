@@ -1,5 +1,3 @@
-import type { Choice } from "./model";
-
 export class SessionError extends Error {
   status: number;
   constructor(message: string, status: number) {
@@ -12,21 +10,43 @@ export type Grant = { ticket: string; expires: number };
 export type Account = Grant & { account: string };
 
 export async function request<T>(action: string, data: object = {}, keepalive = false): Promise<T> {
-  const response = await fetch("/api/chatgpt", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ action, ...data }),
-    cache: "no-store",
-    keepalive,
-  });
-  const result = await response.json();
-  if (!response.ok)
-    throw new SessionError(result.error || "ChatGPT is unavailable.", response.status);
-  return result;
+  const timeout = AbortSignal.timeout(22_000);
+  try {
+    const response = await fetch("/api/chatgpt", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, ...data }),
+      cache: "no-store",
+      keepalive,
+      signal: timeout,
+    });
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result)
+      throw new SessionError(
+        result?.error || "ChatGPT is unavailable. Try again shortly.",
+        response.status,
+      );
+    return result;
+  } catch (error) {
+    if (error instanceof SessionError) throw error;
+    throw new SessionError(
+      timeout.aborted
+        ? "ChatGPT took too long to respond. Try again."
+        : "Can’t connect to ChatGPT. Check your connection and try again.",
+      503,
+    );
+  }
 }
 
-export function loadModels(ticket: string) {
-  return request<{ models: Choice[]; ticket: string }>("models", { ticket });
+export async function loadModels(ticket: string) {
+  const [result, { CatalogSchema }] = await Promise.all([
+    request<unknown>("models", { ticket }),
+    import("../schemas/workflow"),
+  ]);
+  const parsed = CatalogSchema.safeParse(result);
+  if (!parsed.success)
+    throw new SessionError("Couldn’t read the model list. Try refreshing it.", 502);
+  return parsed.data;
 }
 
 export type Challenge = { code: string; url: string; end: number };

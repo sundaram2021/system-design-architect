@@ -1,5 +1,5 @@
-import type { Plan } from "../schemas/message";
-import type { CanvasNode, CanvasEdge } from "../schemas/canvas";
+import { CanvasInputSchema, type CanvasInput } from "../schemas/agent-responses";
+import { CanvasSchema, type Canvas, type CanvasNode, type CanvasEdge } from "../schemas/canvas";
 
 const icons = {
   frontend: "FaReact",
@@ -13,7 +13,11 @@ const icons = {
 };
 
 // Model output controls order. Geometry and connections follow the approved plan.
-export function buildCanvas(plan: Plan, rows: string[][], summary: string) {
+export function buildCanvas(input: CanvasInput): Canvas {
+  const {
+    plan,
+    layout: { rows, summary },
+  } = CanvasInputSchema.parse(input);
   const parts = new Map(plan.components.map((c) => [c.id, c]));
   const nodes: CanvasNode[] = rows.flatMap((row, y) =>
     row.map((id, x) => {
@@ -32,5 +36,5 @@ export function buildCanvas(plan: Plan, rows: string[][], summary: string) {
     target: to,
     animated: true,
   }));
-  return { title: plan.title, summary, nodes, edges };
+  return CanvasSchema.parse({ title: plan.title, summary, nodes, edges });
 }

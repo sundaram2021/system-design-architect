@@ -3,6 +3,8 @@ import { answer } from "./answers.mjs";
 
 const issuer = "https://auth.openai.com";
 let count = 0;
+let catalogOutage = true;
+const tries = new Map();
 const attempts = new Map();
 const original = globalThis.fetch;
 globalThis.fetch = async (input, init) => {
@@ -10,6 +12,22 @@ globalThis.fetch = async (input, init) => {
   const { url } = request;
   const target = new URL(url);
   if (target.hostname === "127.0.0.1") return original(input, init);
+  if (target.hostname === "api.exa.ai") {
+    const body = await request.json();
+    if (!body.query || body.numResults !== 5 || body.contents?.text !== true)
+      return new Response(null, { status: 400 });
+    return Response.json({
+      results: [
+        {
+          title: "Guide",
+          text: "Indexed record storage.",
+          url: body.query.includes("invalid-search")
+            ? "invalid source"
+            : "https://example.org/guide",
+        },
+      ],
+    });
+  }
   if (target.hostname === "registry.npmjs.org") return Response.json({ version: "0.200.0" });
   if (url === issuer + "/api/accounts/deviceauth/usercode") {
     const id = crypto.randomUUID();
@@ -61,19 +79,6 @@ globalThis.fetch = async (input, init) => {
       expires_in: 360,
     });
   }
-  if (url.startsWith("https://api.github.com/users/")) {
-    return Response.json({
-      login: "fixture",
-      name: "Test Developer",
-      public_repos: 5,
-    });
-  }
-  if (url.startsWith("https://api.sarvam.ai/")) {
-    return Response.json({
-      transcript: "I built a queue.",
-      audio: "Zml4dHVyZQ==",
-    });
-  }
   if (
     target.hostname !== "chatgpt.com" ||
     !["Bearer test-access", "Bearer test-access-renewed"].includes(
@@ -85,6 +90,10 @@ globalThis.fetch = async (input, init) => {
     return new Response(null, { status: 401 });
   }
   if (target.pathname.endsWith("/models")) {
+    if (process.env.TEST_CATALOG_OUTAGE && catalogOutage) {
+      catalogOutage = false;
+      return new Response(null, { status: 503 });
+    }
     return Response.json({
       models: [
         ...(request.headers.get("authorization") === "Bearer test-access-renewed"
@@ -93,7 +102,14 @@ globalThis.fetch = async (input, init) => {
         { slug: "first", visibility: "list", display_name: "First Model" },
         { slug: "hidden", visibility: "hide", display_name: "Internal" },
         { slug: "chosen", visibility: "list", display_name: "Chosen Model" },
-        ...(count++ ? [{ slug: "future", visibility: "list", display_name: "New Model" }] : []),
+        { slug: "chosen", display_name: "Duplicate" },
+        { slug: "disabled", available: false },
+        { slug: "", display_name: "Missing identifier" },
+        null,
+      ],
+      data: [
+        { id: "internal", visibility: "hide" },
+        ...(count++ ? [{ id: "future", display_name: "New Model" }] : []),
       ],
     });
   }
@@ -110,7 +126,32 @@ globalThis.fetch = async (input, init) => {
   ) {
     return new Response(null, { status: 400 });
   }
-  if (JSON.stringify(body.input).includes("test-quota"))
+  const content = JSON.stringify(body.input);
+  const scenario = content.match(
+    /test-(?:network|permanent|recover|long-wait|unavailable|auth-error|bad-request|stalled|layout-retry)/,
+  )?.[0];
+  if (scenario) {
+    const n = (tries.get(scenario) || 0) + 1;
+    tries.set(scenario, n);
+    if (scenario === "test-network" && n === 1) throw new TypeError("fetch failed");
+    if (scenario === "test-recover" && n < 3)
+      return new Response(null, { status: n === 1 ? 502 : 503 });
+    if (scenario === "test-permanent")
+      return new Response("sensitive upstream detail", { status: 503 });
+    if (scenario === "test-layout-retry" && n === 1) return new Response(null, { status: 502 });
+    if (scenario === "test-long-wait")
+      return new Response(null, { status: 503, headers: { "Retry-After": "60" } });
+    if (scenario === "test-unavailable") return new Response(null, { status: 404 });
+    if (scenario === "test-auth-error") return new Response(null, { status: 401 });
+    if (scenario === "test-bad-request") return new Response(null, { status: 400 });
+    if (scenario === "test-stalled")
+      return new Promise((_, reject) =>
+        request.signal.addEventListener("abort", () => reject(request.signal.reason), {
+          once: true,
+        }),
+      );
+  }
+  if (content.includes("test-quota"))
     return Response.json({ error: { message: "Rate limit" } }, { status: 429 });
   const text = answer(body);
   const event = (value) => "data: " + JSON.stringify(value) + "\n\n";

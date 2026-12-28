@@ -1,11 +1,10 @@
+import type { Selection } from "../schemas/workflow";
 import OpenAI from "openai";
-import type { ResponseInput, Tool } from "openai/resources/responses/responses";
+import type { ResponseInput } from "openai/resources/responses/responses";
 import { connection } from "./device";
 import { expired, PlanError, readSession } from "./session";
 
 const baseURL = "https://app.invalid/api/chatgpt";
-export type Choice = { slug: string; display_name: string };
-export type Selection = { ticket: string; model: string };
 
 function failure(status?: number, code?: string | null) {
   switch (code) {
@@ -26,7 +25,16 @@ function failure(status?: number, code?: string | null) {
     case "subscription_sharing_unsupported_capability":
       return new PlanError("This model or feature is unavailable. Select another model.", 400);
   }
-  if (status === 503)
+  if (status === 400 || status === 404 || status === 409)
+    return new PlanError(
+      "This model couldn’t process the request. Choose another model or shorten your prompt.",
+      409,
+    );
+  if (status === 413)
+    return new PlanError("The design request is too large. Shorten it and try again.", 413);
+  if (status === 408 || status === 504)
+    return new PlanError("ChatGPT took too long. Try this step again.", 504);
+  if (status === 503 || status === 500 || status === 502)
     return new PlanError("ChatGPT is temporarily unavailable. Try again later.", 503);
   if (status === 401) return expired();
   if (status === 403)
@@ -36,7 +44,11 @@ function failure(status?: number, code?: string | null) {
   return new PlanError("ChatGPT could not complete the request. Please try again.", 502);
 }
 
-export async function getModel(selection: Selection, signal?: AbortSignal) {
+export async function getModel(
+  selection: Selection,
+  signal: AbortSignal,
+  onRetry?: (attempt: number) => void,
+) {
   const session = await readSession(selection?.ticket);
   const model = selection.model;
   if (!session.allowed?.includes(model))
@@ -48,7 +60,7 @@ export async function getModel(selection: Selection, signal?: AbortSignal) {
   const client = new OpenAI({
     // The SDK handles authorization in-process. No developer API key.
     apiKey: "session-proxy",
-    fetch: connection(session).proxy(),
+    fetch: connection(session, { signal, onRetry }).proxy(),
     baseURL,
     organization: null,
     project: null,
@@ -57,14 +69,14 @@ export async function getModel(selection: Selection, signal?: AbortSignal) {
     logLevel: "off",
     fetchOptions: { cache: "no-store", redirect: "error" },
   });
-  return async (instructions: string, input: ResponseInput, tools?: Tool[]) => {
+  return async (instructions: string, input: ResponseInput) => {
     try {
+      signal.throwIfAborted();
       const stream = await client.responses.create(
         {
           model,
           instructions,
           input,
-          tools,
           store: false,
           stream: true,
         },
@@ -77,8 +89,7 @@ export async function getModel(selection: Selection, signal?: AbortSignal) {
         if (event.type === "error") throw failure(undefined, event.code);
         if (event.type === "response.incomplete") throw failure();
         if (event.type === "response.completed") {
-          const { output, usage } = event.response;
-          const calls = output.filter((item) => item.type === "function_call");
+          const { output } = event.response;
           const text = (
             deltas ||
             output
@@ -86,12 +97,16 @@ export async function getModel(selection: Selection, signal?: AbortSignal) {
               .map((part) => (part.type === "output_text" ? part.text : ""))
               .join("")
           ).trim();
-          if (!text && !calls.length) throw failure();
-          return { text, calls, usage };
+          if (!text)
+            throw new PlanError("The model returned no design. Try a different model.", 502);
+          return text;
         }
       }
-      throw failure();
+      throw new PlanError("The response ended early. Retry this step to continue.", 502);
     } catch (error) {
+      if (signal.aborted || error instanceof OpenAI.APIConnectionTimeoutError) throw failure(504);
+      if (error instanceof OpenAI.APIConnectionError)
+        throw new PlanError("Couldn’t reach ChatGPT. Try this step again.", 502);
       if (error instanceof PlanError) throw error;
       if (error instanceof OpenAI.APIError) throw failure(error.status, error.code);
       throw failure();

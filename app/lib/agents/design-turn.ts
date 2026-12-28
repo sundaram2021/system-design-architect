@@ -5,14 +5,21 @@ import { performResearch } from "./agent-a";
 import { validatePlan } from "./agent-d";
 import type { DesignModel } from "../services/ai-service";
 import type { Message, Plan } from "../schemas/message";
-import type { ConversationContext } from "./agent-b-context";
-import type { Progress } from "../context/types";
+import type {
+  ConversationContext,
+  ArchitectInput,
+  Layout,
+  ResearchInput,
+  ReviewerInput,
+} from "../schemas/agent-responses";
+import type { Progress } from "../schemas/workflow";
 
 export async function designTurn(
   generate: DesignModel,
   messages: Message[],
-  phase: "initial_design" | "follow_up",
+  phase: ArchitectInput["phase"],
   emit: (event: Progress) => void,
+  signal: AbortSignal,
 ) {
   const user = messages.at(-1);
   if (user?.type !== "user") throw new Error("Missing design request");
@@ -22,27 +29,36 @@ export async function designTurn(
     .join("\n");
   const context: ConversationContext = { messages };
   // The model client is request-scoped and never part of runnable inputs or outputs.
-  const architect = RunnableLambda.from((task: string) =>
-    orchestrate(generate, task, context, phase),
+  const architect = RunnableLambda.from((input: ArchitectInput) =>
+    orchestrate(generate, input),
   ).withConfig({ runName: "Architect" });
-  const validator = RunnableLambda.from((plan: Plan) =>
-    validatePlan(generate, plan, goal),
+  const validator = RunnableLambda.from((input: ReviewerInput) =>
+    validatePlan(generate, input),
   ).withConfig({ runName: "Reviewer" });
-  let result = await architect.invoke(user.content);
+  const ask = (task: ArchitectInput["task"]) => architect.invoke({ task, context, phase });
+  let result = await ask(user.content);
   if (result.type === "research_needed") {
     const { queries, query, context: topic } = result.data;
-    const terms = queries?.map((q) => q.query.trim()) ?? [query?.trim() || topic];
+    const terms = queries?.length ? queries.map((q) => q.query.trim()) : [query?.trim() || topic];
     const unique = [...new Set(terms.filter(Boolean))].slice(0, 3);
     if (!unique.length) throw new Error("Missing research topic");
     emit({ type: "state", state: "researching" });
-    const researcher = RunnableLambda.from(async (term: string) => {
-      const research = await performResearch(generate, term, topic);
-      emit({ type: "research", query: term, sources: research.sources, summary: research.summary });
+    const researcher = RunnableLambda.from(async (input: ResearchInput) => {
+      const research = await performResearch(generate, input, signal);
+      emit({
+        type: "research",
+        query: input.query,
+        sources: research.sources,
+        summary: research.summary,
+      });
       return research;
     }).withConfig({ runName: "Researcher" });
-    context.researchResults = await researcher.batch(unique, { maxConcurrency: 3 });
+    context.researchResults = await researcher.batch(
+      unique.map((query) => ({ query, context: topic })),
+      { maxConcurrency: 3 },
+    );
     emit({ type: "state", state: "thinking" });
-    result = await architect.invoke("Use the research to generate the plan.");
+    result = await ask("Use the research to generate the plan.");
   }
   if (result.type === "question") {
     emit({ type: "question", ...result.data });
@@ -57,9 +73,14 @@ export async function designTurn(
   // Keep review bounded. Never mark a failed or incomplete review as approved.
   for (let attempt = 0; attempt < 2; attempt++) {
     emit({ type: "state", state: "validating" });
-    const review = await validator.invoke(result.data);
+    const review = await validator.invoke({ plan: result.data, goal });
     if (review.status === "approved") {
-      emit({ type: "plan", plan: result.data, status: "pending", review });
+      emit({
+        type: "plan",
+        plan: result.data,
+        status: "pending",
+        review: { ...review, status: "approved" },
+      });
       return;
     }
     emit({ type: "review", ...review });
@@ -74,7 +95,7 @@ export async function designTurn(
         content: `VALIDATOR FEEDBACK: ${review.feedback}\nDraft: ${JSON.stringify(result.data)}`,
       },
     ];
-    result = await architect.invoke("Address the review and revise the plan.");
+    result = await ask("Address the review and revise the plan.");
     if (result.type !== "plan") throw new Error("Missing revision");
   }
 }
@@ -83,7 +104,7 @@ export function finishDesign(generate: DesignModel, plan: Plan, review: string) 
   const layout = RunnableLambda.from((approved: Plan) =>
     proposeLayout(generate, approved),
   ).withConfig({ runName: "Diagram specialist" });
-  const architect = RunnableLambda.from((proposedRows: string[][] | null) =>
+  const architect = RunnableLambda.from((proposedRows: Layout["rows"] | null) =>
     finalizeDiagram(generate, { plan, review, proposedRows }),
   ).withConfig({ runName: "Architect final review" });
   return layout.pipe(architect).invoke(plan);

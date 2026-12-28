@@ -37,9 +37,8 @@ before(async () => {
             CHATGPT_HOST_ID: "",
             CHATGPT_PLAN_SCOPE: "",
             NEXT_TELEMETRY_DISABLED: "1",
-            EXA_API_KEY: "",
-            SARVAM_API_KEY: "fixture",
-            CONTEXT_WINDOW_TOKENS: "10000",
+            EXA_API_KEY: "fixture",
+            TEST_CATALOG_OUTAGE: "1",
             NODE_ENV: "production",
           },
         },
@@ -175,7 +174,8 @@ test("account catalog, refresh rotation, session isolation and logout", async ()
   const second = await auth("models", initial);
   assert.deepEqual(initial.models, second.models);
   const refreshed = await auth("models", second);
-  assert.equal(refreshed.models.at(-1).slug, "future");
+  assert.deepEqual(refreshed.models.at(-1), { slug: "future", display_name: "New Model" });
+  assert.equal(refreshed.models.length, 3);
   await tab().auth("models", initial, 401);
   const rotated = await auth("renew", refreshed);
   await auth("models", refreshed, 401);
@@ -188,4 +188,127 @@ test("selected model powers the full workflow and failures stop generation", asy
   const { auth, login, post } = tab();
   const { ticket } = await auth("models", await login());
   await exercise(post, { ticket, model: "chosen" });
+});
+
+async function designClient() {
+  const { auth, login, post } = tab();
+  const { ticket } = await auth("models", await login());
+  return async (content) => {
+    const messages = [{ type: "user", content, id: "request", timestamp: 1 }];
+    const response = await post("design", { selection: { ticket, model: "chosen" }, messages });
+    assert.equal(response.status, 200);
+    return (await response.text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+  };
+}
+
+test("network and temporary upstream failures recover before output begins", async () => {
+  const design = await designClient();
+  for (const [name, attempts] of [
+    ["test-network", 1],
+    ["test-recover", 2],
+  ]) {
+    const events = await design(name);
+    assert.deepEqual(
+      events.map((e) => e.type),
+      [...Array(attempts).fill("retry"), "question", "done"],
+    );
+    assert.deepEqual(
+      events.slice(0, attempts).map((e) => e.attempt),
+      attempts === 1 ? [1] : [1, 2],
+    );
+  }
+});
+
+test("the retry budget is bounded and upstream errors are kept private", async () => {
+  const design = await designClient();
+  const events = await design("test-permanent");
+  assert.deepEqual(
+    events.map((e) => e.type),
+    ["retry", "retry", "error"],
+  );
+  assert.equal(events.at(-1).status, 503);
+  assert.doesNotMatch(JSON.stringify(events), /sensitive upstream detail/);
+});
+
+test("no replay on auth, unavailable model, quota, long waits or partial streams", async () => {
+  const design = await designClient();
+  for (const [name, status] of [
+    ["test-auth-error", 401],
+    ["test-unavailable", 409],
+    ["test-bad-request", 409],
+    ["test-quota", 429],
+    ["test-long-wait", 503],
+    ["test-partial", 502],
+    ["test-stream-limit", 429],
+  ]) {
+    const events = await design(name);
+    assert.deepEqual(
+      events.map((e) => e.type),
+      ["error"],
+      name,
+    );
+    assert.equal(events[0].status, status, name);
+  }
+});
+
+test("invalid agent payloads cannot create an approved plan or broken diagram", async () => {
+  const { auth, login, post } = tab();
+  const { ticket } = await auth("models", await login());
+  const selection = { ticket, model: "chosen" };
+  const user = (content) => ({ type: "user", id: "start", timestamp: 1, content });
+  const question = {
+    type: "question",
+    id: "followup",
+    question: "Usage?",
+    allowCustom: true,
+    options: [],
+    timestamp: 2,
+  };
+  async function followUp(text) {
+    const response = await post("design", {
+      selection,
+      messages: [user("Design a service"), question, user(text)],
+    });
+    assert.equal(response.status, 200);
+    return (await response.text())
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line));
+  }
+  for (const [scenario, reason] of [
+    ["invalid-question", /invalid plan/],
+    ["invalid-research", /research response/],
+    ["invalid-review", /reviewer/],
+  ]) {
+    const events = await followUp(scenario);
+    assert.equal(events.at(-1).type, "error", scenario);
+    assert.match(events.at(-1).message, reason);
+    assert.ok(!events.some((e) => e.type === "plan" || e.type === "done"));
+  }
+  const progress = await followUp("invalid-search");
+  assert.deepEqual(progress.find((e) => e.type === "research").sources, []);
+  const { plan, review } = progress.find((e) => e.type === "plan");
+  const canvas = async (name) =>
+    post("canvas", {
+      selection,
+      plan: {
+        ...plan,
+        components: plan.components.map((item, i) => (i ? item : { ...item, name })),
+      },
+      review: review.feedback,
+    });
+  const repaired = await canvas("invalid-layout");
+  assert.equal((await repaired.json()).summary, "Reconstructed from plan.");
+  const invalid = await canvas("invalid-final");
+  assert.equal(invalid.status, 502);
+  assert.match((await invalid.json()).error, /missing approved components/);
+  assert.equal((await post("design", { selection, messages: [user("  ")] })).status, 400);
+  assert.equal(
+    (await post("design", { selection, messages: [user("Service")], phase: "unsafe" })).status,
+    400,
+  );
+  assert.equal((await post("canvas", { selection, review: 123, plan })).status, 400);
 });

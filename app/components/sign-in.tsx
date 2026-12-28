@@ -1,21 +1,28 @@
 "use client";
 
+import { CopyCode } from "./copy-code";
 import { useRef } from "react";
 import { usePlan } from "../lib/chatgpt/provider";
 
-export function SignIn({ className }: { className: string }) {
+export function SignIn({ reconnect = false }: { reconnect?: boolean }) {
   const { challenge, busy, signIn, cancel } = usePlan();
+  const className =
+    "w-full py-3 px-4 text-sm bg-foreground text-background rounded-lg font-semibold hover:bg-white disabled:opacity-60";
   const dialog = useRef<HTMLDialogElement>(null);
   return (
     <>
       <button
         type="button"
-        aria-describedby="chatgpt-privacy"
-        className={className}
+        aria-describedby={reconnect ? undefined : "chatgpt-privacy"}
+        className={
+          reconnect
+            ? "shrink-0 rounded-lg bg-accent px-3 py-2 text-sm font-semibold text-black"
+            : className
+        }
         disabled={busy}
         onClick={() => dialog.current?.showModal()}
       >
-        {busy ? "Connecting…" : "Continue with ChatGPT"}
+        {busy ? "Connecting…" : reconnect ? "Reconnect" : "Continue with ChatGPT"}
       </button>
       <dialog
         ref={dialog}
@@ -32,9 +39,7 @@ export function SignIn({ className }: { className: string }) {
               Enter this one-time code only on <strong>auth.openai.com</strong>. Never share it with
               anyone.
             </p>
-            <p className="my-4 select-all rounded-lg bg-black/50 p-3 text-center font-mono text-xl tracking-widest text-white">
-              {challenge.code}
-            </p>
+            <CopyCode key={challenge.code} code={challenge.code} />
             <a
               href={challenge.url}
               target="_blank"

@@ -1,77 +1,90 @@
 import { z } from "zod";
-import { PlanSchema } from "./message";
+import {
+  MessageSchema,
+  PlanSchema,
+  QuestionMessageSchema,
+  ResearchSourceSchema,
+  type Plan,
+} from "./message";
 
-export const AgentBQuestionResponseSchema = z.object({
-  type: z.literal("question"),
-  data: z.object({
-    id: z.string(),
-    question: z.string(),
-    context: z.string().optional(),
-    options: z.array(z.object({
-      id: z.string(),
-      label: z.string(),
-      description: z.string().optional()
-    })),
-    allowCustom: z.boolean(),
-    allowMultiple: z.boolean().optional()
-  })
+const text = z.string().trim().min(1);
+export const PhaseSchema = z.enum(["initial_design", "follow_up"]);
+
+export const ResearchInputSchema = z.object({ query: text, context: text });
+export const ResearchSummarySchema = z.object({ summary: text, recommendation: text });
+export const AgentAResearchResultSchema = ResearchSummarySchema.extend({
+  sources: z.array(ResearchSourceSchema).max(5),
 });
 
-export const ResearchQuerySchema = z.object({
-  query: z.string(),
-  purpose: z.string()
+export const ConversationSchema = z.object({
+  messages: z.array(MessageSchema).min(1),
+  researchResults: z.array(AgentAResearchResultSchema).min(1).max(3).optional(),
 });
-
-export const AgentBResearchRequestSchema = z.object({
-  type: z.literal("research_needed"),
-  data: z.object({
-    queries: z.array(ResearchQuerySchema).optional(),
-    query: z.string().optional(),
-    context: z.string(),
-    purpose: z.string().optional()
-  })
+export const ArchitectInputSchema = z.object({
+  task: text,
+  context: ConversationSchema,
+  phase: PhaseSchema,
 });
-
-export const AgentBPlanResponseSchema = z.object({
-  type: z.literal("plan"), data: PlanSchema
-});
-
-export const AgentBOutOfScopeResponseSchema = z.object({
-  type: z.literal("out_of_scope"),
-  data: z.object({
-    message: z.string()
-  })
-});
+const question = QuestionMessageSchema.omit({ type: true, timestamp: true, answered: true })
+  .extend({ context: z.string().optional() })
+  .refine(
+    ({ options, allowCustom }) =>
+      (allowCustom || options.length > 0) &&
+      new Set(options.map((o) => o.id)).size === options.length,
+    "Offer unique choices or allow custom input.",
+  );
 
 export const AgentBResponseSchema = z.discriminatedUnion("type", [
-  AgentBQuestionResponseSchema,
-  AgentBResearchRequestSchema,
-  AgentBPlanResponseSchema,
-  AgentBOutOfScopeResponseSchema
+  z.object({ type: z.literal("question"), data: question }),
+  z.object({
+    type: z.literal("research_needed"),
+    data: z.object({
+      queries: z.array(z.object({ query: text, purpose: text })).optional(),
+      query: text.optional(),
+      context: text,
+      purpose: text.optional(),
+    }),
+  }),
+  z.object({ type: z.literal("plan"), data: PlanSchema }),
+  z.object({ type: z.literal("out_of_scope"), data: z.object({ message: text }) }),
 ]);
 
-export const LayoutSchema = z.object({ rows: z.array(z.array(z.string()).min(1)).min(1) });
-export const FinalDiagramSchema = LayoutSchema.extend({ summary: z.string().trim().min(1).max(1200) });
-
+export const ReviewerInputSchema = z.object({ plan: PlanSchema, goal: text });
 export const AgentDReviewResponseSchema = z.object({
   status: z.enum(["approved", "changes_requested"]),
-  title: z.string().describe("Short 3-6 word summary of the critique or approval (e.g. 'Missing Authentication Layer'). Required."),
-  feedback: z.string().describe("Detailed feedback if changes are needed, or approval remarks. Must address Agent-B directly.")
+  title: text,
+  feedback: text.max(4000),
 });
 
-export const AgentAResearchResultSchema = z.object({
-  sources: z.array(z.object({
-    title: z.string(),
-    url: z.string(),
-    snippet: z.string()
-  })),
-  summary: z.string(),
-  recommendation: z.string()
+export const LayoutSchema = z.object({
+  rows: z.array(z.array(text).min(1).max(30)).min(1).max(30),
 });
+export const FinalDiagramSchema = LayoutSchema.extend({ summary: text.max(1200) });
+export const FinalReviewInputSchema = z
+  .object({
+    plan: PlanSchema,
+    review: text.max(4000),
+    proposedRows: LayoutSchema.shape.rows.nullable(),
+  })
+  .refine(({ plan, proposedRows }) => !proposedRows || coversPlan(plan, proposedRows));
 
-export type AgentBQuestionResponse = z.infer<typeof AgentBQuestionResponseSchema>;
-export type AgentBResearchRequest = z.infer<typeof AgentBResearchRequestSchema>;
-export type AgentDReviewResponse = z.infer<typeof AgentDReviewResponseSchema>;
-export type AgentAResearchResult = z.infer<typeof AgentAResearchResultSchema>;
-export type ResearchQuery = z.infer<typeof ResearchQuerySchema>;
+export const CanvasInputSchema = z
+  .object({ plan: PlanSchema, layout: FinalDiagramSchema })
+  .refine(({ plan, layout }) => coversPlan(plan, layout.rows));
+
+export function coversPlan(plan: Plan, rows: z.infer<typeof LayoutSchema>["rows"]) {
+  const ids = rows.flat();
+  const unique = new Set(ids);
+  return ids.length === plan.components.length && plan.components.every((c) => unique.has(c.id));
+}
+
+export type ConversationContext = z.infer<typeof ConversationSchema>;
+export type ArchitectInput = z.infer<typeof ArchitectInputSchema>;
 export type AgentBResponse = z.infer<typeof AgentBResponseSchema>;
+export type ReviewerInput = z.infer<typeof ReviewerInputSchema>;
+export type AgentDReviewResponse = z.infer<typeof AgentDReviewResponseSchema>;
+export type ResearchInput = z.infer<typeof ResearchInputSchema>;
+export type AgentAResearchResult = z.infer<typeof AgentAResearchResultSchema>;
+export type Layout = z.infer<typeof LayoutSchema>;
+export type FinalReviewInput = z.infer<typeof FinalReviewInputSchema>;
+export type CanvasInput = z.infer<typeof CanvasInputSchema>;

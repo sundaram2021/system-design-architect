@@ -1,16 +1,15 @@
 import { finishDesign } from "@/app/lib/agents/design-turn";
-import { PlanSchema } from "@/app/lib/schemas/message";
-import { designModel, failure } from "@/app/lib/services/ai-service";
+import { DiagramRequestSchema } from "@/app/lib/schemas/workflow";
+import { designModel, failure, readInput } from "@/app/lib/services/ai-service";
+
+export const maxDuration = 180;
 
 export async function POST(request: Request) {
   try {
-    const { selection, plan, review } = await request.json();
-    const generate = await designModel(selection, request.signal);
-    const parsed = PlanSchema.safeParse(plan);
-    if (!parsed.success || typeof review !== "string" || !review) {
-      return Response.json({ error: "A plan is required." }, { status: 400 });
-    }
-    return Response.json(await finishDesign(generate, parsed.data, review.slice(0, 4000)), {
+    const { selection, plan, review } = await readInput(request, DiagramRequestSchema);
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(155_000)]);
+    const generate = await designModel(selection, signal);
+    return Response.json(await finishDesign(generate, plan, review), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

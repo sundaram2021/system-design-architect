@@ -19,7 +19,10 @@ export async function exercise(post, selection) {
   const [question] = await events(messages);
   assert.equal(question.type, "question");
   const progress = await events([...messages, { ...question, timestamp: 2 }, user("Records")]);
-  assert.ok(progress.some((event) => event.type === "research"));
+  assert.equal(
+    progress.find((event) => event.type === "research").sources[0].url,
+    "https://example.org/guide",
+  );
   const { plan, review } = progress.find((event) => event.type === "plan");
   assert.equal(review.status, "approved");
   assert.equal(progress.at(-1).type, "done");
@@ -31,6 +34,16 @@ export async function exercise(post, selection) {
     ["api", "db"],
   );
   assert.equal(diagram.edges[0].target, "db");
+  const recovered = await post("canvas", {
+    selection,
+    plan: {
+      ...plan,
+      components: plan.components.map((c, i) => (i ? c : { ...c, name: "test-layout-retry" })),
+    },
+    review: review.feedback,
+  });
+  assert.equal(recovered.status, 200);
+  assert.deepEqual((await recovered.json()).edges, diagram.edges);
   const invalid = { ...plan, components: plan.components.slice(0, 1) };
   assert.equal(
     (await post("canvas", { selection, plan: invalid, review: review.feedback })).status,

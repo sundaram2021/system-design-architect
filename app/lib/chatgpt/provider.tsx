@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import type { Choice, Selection } from "./model";
+import type { Choice, Selection } from "../schemas/workflow";
 import {
   type Account,
   type Grant,
@@ -40,6 +40,18 @@ function usePlanSession() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const latest = useRef(0);
+  const loading = useRef<Account | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
+  const [reconnect, setReconnect] = useState(false);
+  const expire = useCallback(() => {
+    current.current = null;
+    loading.current = null;
+    setRefreshing(false);
+    setChoices([]);
+    setModel("");
+    setReconnect(true);
+    setError("Reconnect to continue. Your design is still in this tab.");
+  }, [setModel]);
   const [generation, reset] = useState(0);
 
   const getTicket = useCallback(async () => {
@@ -48,40 +60,73 @@ function usePlanSession() {
     if (session.expires - Date.now() < 60_000) {
       renewing.current ??= request<Grant>("renew", {
         ticket: session.ticket,
-      }).finally(() => {
-        renewing.current = null;
-      });
+      })
+        .catch((error) => {
+          if (current.current === session && error instanceof SessionError && error.status === 401)
+            expire();
+          throw error;
+        })
+        .finally(() => {
+          renewing.current = null;
+        });
       const grant = await renewing.current;
       if (current.current !== session) throw new Error("Session ended.");
       Object.assign(session, grant);
     }
     return session.ticket;
-  }, []);
+  }, [expire]);
 
   const refresh = useCallback(async () => {
     const session = current.current;
-    if (!session) return;
+    if (!session || loading.current === session) return;
+    loading.current = session;
+    setRefreshing(true);
     try {
       const previous = await getTicket();
       const { models, ticket } = await loadModels(previous);
       if (session !== current.current || session.ticket !== previous) return;
       session.ticket = ticket;
       setChoices(models);
+      const removed = Boolean(
+        selected.current && !models.some((item) => item.slug === selected.current),
+      );
       if (!latest.current) setModel(models[0]?.slug || "");
-      else if (!models.some((item) => item.slug === selected.current)) setModel("");
-      latest.current = models.length ? Date.now() : 0;
+      else if (removed) setModel("");
+      latest.current = Date.now();
       setError(
-        models.length ? "" : "No models are available on this plan. Check your ChatGPT settings.",
+        !models.length
+          ? "No models available. Check your ChatGPT account or refresh the list."
+          : removed
+            ? "Your model is no longer available. Choose another to continue."
+            : "",
       );
     } catch (err) {
       if (session !== current.current) return;
-      if (err instanceof SessionError && [401, 403].includes(err.status)) {
+      if (err instanceof SessionError && err.status === 401) return expire();
+      if (err instanceof SessionError && err.status === 403) {
         setModel("");
         setChoices([]);
       }
       setError(message(err));
+    } finally {
+      if (loading.current === session) {
+        loading.current = null;
+        setRefreshing(false);
+      }
     }
-  }, [getTicket, setModel]);
+  }, [getTicket, setModel, expire]);
+
+  const refreshIfStale = useCallback(() => {
+    if (document.visibilityState === "visible" && Date.now() - latest.current > 60_000)
+      void refresh();
+  }, [refresh]);
+
+  const choose = (value: string) => {
+    if (choices.some((item) => item.slug === value)) {
+      setModel(value);
+      setError("");
+    }
+  };
 
   useLossWarning(Boolean(account));
 
@@ -94,6 +139,7 @@ function usePlanSession() {
     try {
       const session = await loginDevice(controller.signal, show);
       if (controller.signal.aborted) return;
+      setReconnect(false);
       latest.current = 0;
       current.current = session;
       setAccount(session.account);
@@ -122,6 +168,9 @@ function usePlanSession() {
     current.current = null;
     setChoices([]);
     setModel("");
+    loading.current = null;
+    setRefreshing(false);
+    setReconnect(false);
     setAccount("");
     setError("");
     reset((id) => id + 1);
@@ -137,10 +186,9 @@ function usePlanSession() {
 
   useEffect(() => {
     if (!account) return;
-    const update = () => {
-      if (document.visibilityState === "visible" && Date.now() - latest.current > 60_000)
-        void refresh();
-    };
+    const update = refreshIfStale;
+    document.addEventListener("visibilitychange", update);
+    window.addEventListener("online", update);
     const interval = window.setInterval(update, 5 * 60_000);
     const leave = () => {
       const ticket = current.current?.ticket;
@@ -151,14 +199,16 @@ function usePlanSession() {
     window.addEventListener("pagehide", leave);
     return () => {
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener("online", update);
       window.removeEventListener("focus", update);
       window.removeEventListener("pagehide", leave);
     };
-  }, [account, refresh]);
+  }, [account, refreshIfStale]);
 
   const select = useCallback(async (): Promise<Selection> => {
     const model = selected.current;
-    if (!model) throw new Error("Choose a ChatGPT model first.");
+    if (!model) throw new SessionError("Choose a ChatGPT model first.", 409);
     return { ticket: await getTicket(), model };
   }, [getTicket]);
 
@@ -169,13 +219,16 @@ function usePlanSession() {
     cancel,
     choices,
     model,
-    setModel,
+    setModel: choose,
+    refreshing,
+    refreshIfStale,
+    reconnect,
+    expire,
     busy,
     error,
     signIn,
     signOut,
     select,
-    getTicket,
     refresh,
     generation,
   };
@@ -198,7 +251,7 @@ export function usePlan() {
   return value;
 }
 
-export function useLossWarning(active: boolean) {
+function useLossWarning(active: boolean) {
   useEffect(() => {
     if (!active) return;
     const warn = (event: BeforeUnloadEvent) => {

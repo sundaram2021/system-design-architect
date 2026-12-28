@@ -1,15 +1,10 @@
 import type { Message } from "../schemas/message";
-import type { AgentAResearchResult } from "../schemas/agent-responses";
-
-export interface ConversationContext {
-  messages: Message[];
-  researchResults?: AgentAResearchResult[];
-
-}
+import type { ConversationContext } from "../schemas/agent-responses";
 
 export function extractCurrentConversation(messages: Message[]): Message[] {
   let lastUserMessageIndex = messages.length - 1;
-  while (lastUserMessageIndex > 0 && messages[lastUserMessageIndex].type !== "user") lastUserMessageIndex--;
+  while (lastUserMessageIndex > 0 && messages[lastUserMessageIndex].type !== "user")
+    lastUserMessageIndex--;
 
   let startIndex = 0;
   for (let i = lastUserMessageIndex - 1; i >= 0; i--) {
@@ -67,8 +62,9 @@ export function buildConversationHistory(context: ConversationContext): string {
   parts.push("\n--- STATUS ---");
   parts.push(`Questions asked: ${questionCount}`);
   parts.push(`User answers received: ${userAnswerCount}`);
-  parts.push(`Research available: ${context.researchResults && context.researchResults.length > 0 ? "YES" : "NO"}`);
+  parts.push(
+    `Research available: ${context.researchResults && context.researchResults.length > 0 ? "YES" : "NO"}`,
+  );
 
   return parts.join("\n");
 }
-

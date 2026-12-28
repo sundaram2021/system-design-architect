@@ -1,14 +1,18 @@
+import { PlanError } from "../chatgpt/session";
 import type { DesignModel } from "../services/ai-service";
-import { parseJsonSafely } from "../services/json-parser";
 import { AGENT_D_SYSTEM_PROMPT } from "./prompts";
-import { AgentDReviewResponseSchema, type AgentDReviewResponse } from "../schemas/agent-responses";
-import type { Plan } from "../schemas/message";
+import {
+  AgentDReviewResponseSchema,
+  type AgentDReviewResponse,
+  ReviewerInputSchema,
+  type ReviewerInput,
+} from "../schemas/agent-responses";
 
 export async function validatePlan(
   generate: DesignModel,
-  plan: Plan,
-  context: string
+  input: ReviewerInput,
 ): Promise<AgentDReviewResponse> {
+  const { plan, goal: context } = ReviewerInputSchema.parse(input);
   const planDescription = `
 ## CONTEXT
 The user is building: ${context}
@@ -21,7 +25,7 @@ Summary: ${plan.summary}
 ${plan.components
   .map(
     (c) =>
-      `- Name: ${c.name} (${c.type})\n  Tech: ${c.technologies.join(", ")}\n  Desc: ${c.description}\n  Connects to: ${c.connections.join(", ")}`
+      `- Name: ${c.name} (${c.type})\n  Tech: ${c.technologies.join(", ")}\n  Desc: ${c.description}\n  Connects to: ${c.connections.join(", ")}`,
   )
   .join("\n")}
 
@@ -31,10 +35,15 @@ ${plan.dataFlow.map((f) => `- ${f.from} -> ${f.to} (${f.description})`).join("\n
 Remember: Validate pragmatically. Do NOT demand unnecessary complexity. If the system is realistic and sound, APPROVE it.
 `;
 
-  for (const input of [planDescription, `${planDescription}\nReturn valid JSON with status, title and feedback.`]) {
-    const response = await generate(AGENT_D_SYSTEM_PROMPT, input);
-    const parsed = parseJsonSafely(response, AgentDReviewResponseSchema);
+  for (const input of [
+    planDescription,
+    `${planDescription}\nReturn valid JSON with status, title and feedback.`,
+  ]) {
+    const parsed = await generate(AGENT_D_SYSTEM_PROMPT, input, AgentDReviewResponseSchema);
     if (parsed.success) return parsed.data;
   }
-  throw new Error("Invalid review response");
+  throw new PlanError(
+    "The reviewer couldn’t validate the plan. Retry the request before continuing.",
+    502,
+  );
 }

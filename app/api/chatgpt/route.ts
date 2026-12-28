@@ -7,7 +7,8 @@ function json(data: unknown, status = 200) {
 export async function POST(request: Request) {
   try {
     sameSite(request.headers);
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    if (!body) return json({ error: "Invalid request." }, 400);
     switch (body.action) {
       case "device":
         if (body.consent !== true) throw new PlanError("Confirm access to continue.", 403);
@@ -22,7 +23,7 @@ export async function POST(request: Request) {
         return json(await disconnect(body.ticket));
       case "models": {
         const session = await readSession(body.ticket);
-        const sdk = connection(session);
+        const sdk = connection(session, { signal: request.signal });
         const models = await sdk.models();
         const ticket = await seal(
           body.ticket.slice(0, 43),

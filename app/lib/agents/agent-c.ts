@@ -1,15 +1,19 @@
 import type { DesignModel } from "../services/ai-service";
-import { parseJsonSafely } from "../services/json-parser";
 import { AGENT_C_SYSTEM_PROMPT } from "./prompts";
-import { LayoutSchema } from "../schemas/agent-responses";
-import type { Plan } from "../schemas/message";
+import { LayoutSchema, coversPlan, type Layout } from "../schemas/agent-responses";
+import { PlanSchema, type Plan } from "../schemas/message";
 
-export async function proposeLayout(generate: DesignModel, plan: Plan) {
+export async function proposeLayout(
+  generate: DesignModel,
+  input: Plan,
+): Promise<Layout["rows"] | null> {
+  const plan = PlanSchema.parse(input);
   const prompt = JSON.stringify({
     components: plan.components.map(({ id, name, type }) => ({ id, name, type })),
     flows: plan.dataFlow,
   });
-  const result = parseJsonSafely(await generate(AGENT_C_SYSTEM_PROMPT, prompt), LayoutSchema);
-  // The orchestrator can reconstruct a layout if the specialist returned malformed JSON.
+  const schema = LayoutSchema.refine(({ rows }) => coversPlan(plan, rows));
+  const result = await generate(AGENT_C_SYSTEM_PROMPT, prompt, schema);
+  // The orchestrator can reconstruct a layout. Never pass malformed rows to it.
   return result.success ? result.data.rows : null;
 }
