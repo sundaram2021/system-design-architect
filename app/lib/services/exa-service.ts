@@ -16,8 +16,11 @@ export async function searchExa(
     type?: "keyword" | "neural";
   }
 ): Promise<ExaSearchResult[]> {
+  if (!process.env.EXA_API_KEY) throw new Error("Search unavailable");
   const response = await fetch("https://api.exa.ai/search", {
     method: "POST",
+    cache: "no-store",
+    signal: AbortSignal.timeout(6000),
     headers: {
       "Content-Type": "application/json",
       "x-api-key": process.env.EXA_API_KEY || ""

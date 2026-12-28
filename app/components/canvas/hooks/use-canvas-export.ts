@@ -1,5 +1,5 @@
 import { useState, useCallback, RefObject } from "react";
-import { toPng } from "html-to-image";
+
 
 export const useCanvasExport = (canvasRef: RefObject<HTMLDivElement | null>, canvasTitle: string) => {
     const [isExporting, setIsExporting] = useState(false);
@@ -9,6 +9,7 @@ export const useCanvasExport = (canvasRef: RefObject<HTMLDivElement | null>, can
 
         try {
             setIsExporting(true);
+            const { toPng } = await import("html-to-image");
             const dataUrl = await toPng(canvasRef.current, {
                 cacheBust: true,
                 filter: (node) => {

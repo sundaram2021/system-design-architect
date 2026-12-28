@@ -1,22 +1,7 @@
 import { z } from "zod";
 
-export const MessageTypeSchema = z.enum([
-  "user",
-  "system",
-  "thinking",
-  "research",
-  "question", 
-  "plan",
-  "canvas",
-  "review",
-  "error"
-]);
-
-export type MessageType = z.infer<typeof MessageTypeSchema>;
-
-export const BaseMessageSchema = z.object({
+const BaseMessageSchema = z.object({
   id: z.string(),
-  type: MessageTypeSchema,
   timestamp: z.number()
 });
 
@@ -30,12 +15,6 @@ export const SystemMessageSchema = BaseMessageSchema.extend({
   content: z.string()
 });
 
-export const ThinkingMessageSchema = BaseMessageSchema.extend({
-  type: z.literal("thinking"),
-  agent: z.enum(["agent-a", "agent-b", "agent-c", "agent-d"]),
-  status: z.string()
-});
-
 export const ResearchSourceSchema = z.object({
   title: z.string(),
   url: z.string(),
@@ -46,8 +25,7 @@ export const ResearchMessageSchema = BaseMessageSchema.extend({
   type: z.literal("research"),
   query: z.string(),
   sources: z.array(ResearchSourceSchema),
-  summary: z.string(),
-  isLoading: z.boolean().optional()
+  summary: z.string()
 });
 
 export const QuestionOptionSchema = z.object({
@@ -81,22 +59,29 @@ export const DataFlowSchema = z.object({
 });
 
 export const PlanSchema = z.object({
-  title: z.string(),
-  summary: z.string(),
-  components: z.array(PlanComponentSchema),
-  dataFlow: z.array(DataFlowSchema)
-});
+  title: z.string().trim().min(1),
+  summary: z.string().trim().min(1),
+  components: z.array(PlanComponentSchema).min(1).max(30),
+  dataFlow: z.array(DataFlowSchema).max(150)
+}).refine(plan => {
+  const ids = new Set(plan.components.map(c => c.id));
+  return ids.size === plan.components.length &&
+    plan.components.every(c => c.id.trim() && c.name.trim() && c.connections.every(id => ids.has(id))) &&
+    (ids.size === 1 || plan.dataFlow.length > 0) &&
+    plan.dataFlow.every(flow => ids.has(flow.from) && ids.has(flow.to));
+}, "Provide unique IDs and reference only components in the plan.");
 
 export const PlanMessageSchema = BaseMessageSchema.extend({
   type: z.literal("plan"),
   plan: PlanSchema,
+  review: z.object({ title: z.string(), feedback: z.string() }).optional(),
   status: z.enum(["pending", "approved", "editing"])
 });
 
 export const CanvasMessageSchema = BaseMessageSchema.extend({
   type: z.literal("canvas"),
-  status: z.enum(["generating", "complete", "error"]),
-  message: z.string().optional()
+  status: z.literal("complete"),
+  message: z.string()
 });
 
 export const ReviewMessageSchema = BaseMessageSchema.extend({
@@ -114,7 +99,6 @@ export const ErrorMessageSchema = BaseMessageSchema.extend({
 export const MessageSchema = z.discriminatedUnion("type", [
   UserMessageSchema,
   SystemMessageSchema,
-  ThinkingMessageSchema,
   ResearchMessageSchema,
   QuestionMessageSchema,
   PlanMessageSchema,
@@ -124,16 +108,6 @@ export const MessageSchema = z.discriminatedUnion("type", [
 ]);
 
 export type Message = z.infer<typeof MessageSchema>;
-export type UserMessage = z.infer<typeof UserMessageSchema>;
-export type SystemMessage = z.infer<typeof SystemMessageSchema>;
-export type ThinkingMessage = z.infer<typeof ThinkingMessageSchema>;
-export type ResearchMessage = z.infer<typeof ResearchMessageSchema>;
-export type QuestionMessage = z.infer<typeof QuestionMessageSchema>;
-export type PlanMessage = z.infer<typeof PlanMessageSchema>;
-export type CanvasMessage = z.infer<typeof CanvasMessageSchema>;
-export type ReviewMessage = z.infer<typeof ReviewMessageSchema>;
-export type ErrorMessage = z.infer<typeof ErrorMessageSchema>;
 export type Plan = z.infer<typeof PlanSchema>;
-export type PlanComponent = z.infer<typeof PlanComponentSchema>;
 export type QuestionOption = z.infer<typeof QuestionOptionSchema>;
 export type ResearchSource = z.infer<typeof ResearchSourceSchema>;

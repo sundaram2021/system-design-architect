@@ -35,7 +35,7 @@ export function MessageList({
     return (
         <motion.div
             animate={{ opacity: isVisible ? 1 : 0 }}
-            className="flex-1 overflow-y-auto overflow-x-hidden p-6 space-y-4 min-w-[400px]"
+            className="flex-1 overflow-y-auto overflow-x-hidden p-6 space-y-4 min-w-[min(400px,100vw)]"
         >
             {messages.map((message) => (
                 <MessageItem
@@ -50,10 +50,13 @@ export function MessageList({
                 />
             ))}
 
-            {agentState === "thinking" && !messages.some(m => m.type === "thinking") && (
+            {agentState === "thinking" && (
                 <ThinkingIndicator agent="agent-b" status="Processing..." />
             )}
 
+            {agentState === "researching" && (
+                <ThinkingIndicator agent="agent-a" status="Researching technology options…" />
+            )}
             {agentState === "validating" && (
                 <ValidationProgress status="validating" />
             )}

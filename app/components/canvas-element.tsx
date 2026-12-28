@@ -5,16 +5,14 @@ import { CanvasView } from "./canvas/canvas-view";
 import { NewChatModal } from "./modals/new-chat-modal";
 import { useArchitect } from "@/app/lib/context/architect-context";
 import { useCanvasExport } from "./canvas/hooks/use-canvas-export";
-import { CanvasEmptyState } from "./canvas/canvas-empty-state";
 import { CanvasToolbar } from "./canvas/canvas-toolbar";
 import { ExportButton } from "./canvas/export-button";
 
 export function CanvasElement() {
-    const { canvasNodes, canvasEdges, canvasTitle, updateNodePosition, reset } = useArchitect();
+    const { canvasNodes, canvasEdges, canvasTitle, reset } = useArchitect();
     const [showNewChatModal, setShowNewChatModal] = useState<boolean>(false);
     const canvasRef = useRef<HTMLDivElement>(null);
 
-    const hasCanvas = canvasNodes.length > 0;
 
     const { isExporting, handleExport } = useCanvasExport(canvasRef, canvasTitle || 'blueprint');
 
@@ -23,15 +21,11 @@ export function CanvasElement() {
         setShowNewChatModal(false);
     };
 
-    if (!hasCanvas) {
-        return <CanvasEmptyState onNewChat={handleNewChat} />;
-    }
-
     return (
         <div className="w-full h-full p-4">
             <div
                 ref={canvasRef}
-                className="w-full h-full border border-border bg-black/40 rounded-xl relative overflow-hidden"
+                className="@container w-full h-full border border-border bg-black/40 rounded-xl relative overflow-hidden"
             >
                 <CanvasToolbar
                     title={canvasTitle || "System Architecture"}
@@ -43,7 +37,6 @@ export function CanvasElement() {
                 <CanvasView
                     initialNodes={canvasNodes}
                     initialEdges={canvasEdges}
-                    onNodePositionChange={updateNodePosition}
                 />
 
                 <div className="absolute bottom-4 right-4 group z-10">

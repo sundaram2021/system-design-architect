@@ -1,405 +1,164 @@
-import { useCallback, Dispatch, useRef, useEffect } from "react";
-import { v4 as uuidv4 } from "uuid";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePlan } from "../chatgpt/provider";
 import type { Message, Plan, QuestionOption } from "../schemas/message";
-import type { AgentAResearchResult, AgentBResponse } from "../schemas/agent-responses";
-import { performResearchAction, orchestrateAction, generateCanvasAction } from "@/app/actions";
-import { ArchitectState, ArchitectAction } from "./types";
+import type { CanvasNode, CanvasEdge } from "../schemas/canvas";
+import type { AgentState, Progress } from "./types";
 
-export function useArchitectLogic(state: ArchitectState, dispatch: Dispatch<ArchitectAction>) {
+const welcome: Message = {
+  id: "welcome",
+  type: "system",
+  timestamp: 0,
+  content:
+    "Welcome, Architect. Describe the system you wish to design and I will help you create a comprehensive architecture.",
+};
 
-    const performResearch = useCallback(async (queries: { query: string; purpose: string }[] | undefined, singleQuery?: string, context?: string): Promise<AgentAResearchResult[]> => {
-        const researchQueries = queries || (singleQuery ? [{ query: singleQuery, purpose: "general" }] : []);
+type Canvas = { title: string; nodes: CanvasNode[]; edges: CanvasEdge[] };
 
-        if (researchQueries.length === 0) return [];
+async function readProgress(response: Response, onEvent: (event: Progress) => void) {
+  if (!response.body) throw new Error("No design response received.");
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let pending = "";
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) throw new Error("The design was interrupted. Please try again.");
+      const lines = (pending + value).split("\n");
+      pending = lines.pop() || "";
+      for (const line of lines) {
+        const event: Progress = JSON.parse(line);
+        if (event.type === "done") return;
+        if (event.type === "error") throw new Error(event.message);
+        onEvent(event);
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+}
 
-        const thinkingMessage: Message = {
-            id: uuidv4(),
-            type: "thinking",
-            agent: "agent-a",
-            status: "Researching technology options...",
-            timestamp: Date.now()
-        };
-        dispatch({ type: "ADD_MESSAGE", payload: thinkingMessage });
+export function useArchitectLogic() {
+  const { select } = usePlan();
+  const [messages, setMessages] = useState<Message[]>([welcome]);
+  const [currentPlan, setPlan] = useState<Plan | null>(null);
+  const [canvas, setCanvas] = useState<Canvas | null>(null);
+  const [agentState, setAgentState] = useState<AgentState>("idle");
+  const [followUp, setFollowUp] = useState(false);
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
 
-        // Execute all research queries in parallel to avoid waterfall -- testing issue fixed
-        const researchPromises = researchQueries.map(async (q) => {
-            const researchMessage: Message = {
-                id: uuidv4(),
-                type: "research",
-                query: q.query,
-                sources: [],
-                summary: "",
-                isLoading: true,
-                timestamp: Date.now()
-            };
-            dispatch({ type: "ADD_MESSAGE", payload: researchMessage });
+  const add = useCallback((event: Progress) => {
+    if (event.type === "done") return;
+    if (event.type === "state") return setAgentState(event.state);
+    if (event.type === "plan") setPlan(event.plan);
+    const message = { ...event, id: crypto.randomUUID(), timestamp: Date.now() };
+    setMessages((old) => [...old, message]);
+  }, []);
 
-            try {
-                const result = await performResearchAction(q.query, context || "");
-
-                dispatch({ type: "ADD_RESEARCH_RESULT", payload: result });
-
-                dispatch({
-                    type: "UPDATE_MESSAGE",
-                    payload: {
-                        id: researchMessage.id,
-                        updates: {
-                            sources: result.sources,
-                            summary: result.summary,
-                            isLoading: false
-                        } as Partial<Message>
-                    }
-                });
-                return result;
-            } catch (error) {
-                console.error("Research error:", error);
-                return null;
-            }
+  const run = useCallback(
+    async (route: "design" | "canvas", data: object) => {
+      if (pending.current) return;
+      const controller = new AbortController();
+      pending.current = controller;
+      setAgentState(route === "canvas" ? "generating" : "thinking");
+      try {
+        const response = await fetch("/api/" + route, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ...data, selection: await select() }),
+          signal: controller.signal,
         });
-
-        const results = (await Promise.all(researchPromises)).filter((r): r is AgentAResearchResult => r !== null);
-
-        dispatch({
-            type: "UPDATE_MESSAGE",
-            payload: {
-                id: thinkingMessage.id,
-                updates: { type: "system", content: "" } as Partial<Message>
-            }
-        });
-
-        return results;
-    }, [dispatch]);
-
-    const handleAgentResponseRef = useRef<((result: Record<string, unknown>, currentMessages: Message[], currentResearch: AgentAResearchResult[]) => Promise<void>) | null>(null);
-
-    const handleAgentResponse = useCallback(async (result: Record<string, unknown>, currentMessages: Message[], currentResearch: AgentAResearchResult[]): Promise<void> => {
-        if (result.type === "question") {
-            const data = result.data as { id: string; question: string; options: QuestionOption[]; allowCustom: boolean; allowMultiple?: boolean };
-            const questionMessage: Message = {
-                id: uuidv4(),
-                type: "question",
-                question: data.question,
-                options: data.options,
-                allowCustom: data.allowCustom,
-                allowMultiple: data.allowMultiple,
-                timestamp: Date.now()
-            };
-            dispatch({ type: "ADD_MESSAGE", payload: questionMessage });
-            dispatch({ type: "SET_CURRENT_QUESTION", payload: data.id });
-            dispatch({ type: "SET_AGENT_STATE", payload: "questioning" });
-            dispatch({ type: "INCREMENT_QUESTION_COUNT" });
-        } else if (result.type === "research_needed") {
-            dispatch({ type: "SET_AGENT_STATE", payload: "researching" });
-            const data = result.data as { queries?: { query: string; purpose: string }[]; query?: string; context?: string };
-
-            const researchResults = await performResearch(
-                data.queries,
-                data.query,
-                data.context
-            );
-
-            if (researchResults.length > 0) {
-                dispatch({ type: "SET_AGENT_STATE", payload: "thinking" });
-
-                const continueThinking: Message = {
-                    id: uuidv4(),
-                    type: "thinking",
-                    agent: "agent-b",
-                    status: "Analyzing research and creating plan...",
-                    timestamp: Date.now()
-                };
-                dispatch({ type: "ADD_MESSAGE", payload: continueThinking });
-
-                const continueResult = await orchestrateAction(
-                    "Research completed. Generate the architectural plan now.",
-                    currentMessages,
-                    undefined,
-                    [...currentResearch, ...researchResults],
-                    undefined,
-                    undefined,
-                    0,
-                    "initial_design"
-                ) as AgentBResponse;
-
-                dispatch({
-                    type: "UPDATE_MESSAGE",
-                    payload: { id: continueThinking.id, updates: { type: "system", content: "" } as Partial<Message> }
-                });
-
-                if (handleAgentResponseRef.current) {
-                    await handleAgentResponseRef.current(continueResult, currentMessages, [...currentResearch, ...researchResults]);
-                }
-            }
-        } else if (result.type === "review") {
-            // Handle Agent-D Feedback
-            const data = result.data as { status: string; feedback: string; title?: string; loopCount?: number };
-
-            // Show Agent-D's thinking or feedback bubble with dynamic title
-            const reviewMessage: Message = {
-                id: uuidv4(),
-                type: "review",
-                status: data.status as "changes_requested" | "approved",
-                feedback: data.feedback,
-                title: data.title, // Pass the dynamic title from Agent-D
-                timestamp: Date.now()
-            };
-            dispatch({ type: "ADD_MESSAGE", payload: reviewMessage });
-            dispatch({ type: "SET_AGENT_STATE", payload: "validating" });
-
-            if (data.status === "changes_requested") {
-                // AUTO-RETRY: Send the feedback back to Agent-B
-                const retryThinking: Message = {
-                    id: uuidv4(),
-                    type: "thinking",
-                    agent: "agent-b",
-                    status: "Incorporating Validator Feedback...",
-                    timestamp: Date.now()
-                };
-                dispatch({ type: "ADD_MESSAGE", payload: retryThinking });
-
-                const messagesWithFeedback: Message[] = [...currentMessages, {
-                    id: uuidv4(),
-                    type: "system",
-                    content: `PRINCIPAL ARCHITECT FEEDBACK (Must Implement): ${data.feedback}`,
-                    timestamp: Date.now()
-                }];
-
-                const retryResult = await orchestrateAction(
-                    "Fix the plan based on feedback.",
-                    messagesWithFeedback,
-                    undefined,
-                    currentResearch,
-                    undefined,
-                    undefined,
-                    (data.loopCount || 0),
-                    "initial_design"
-                ) as AgentBResponse;
-
-                dispatch({
-                    type: "UPDATE_MESSAGE",
-                    payload: { id: retryThinking.id, updates: { type: "system", content: "" } as Partial<Message> }
-                });
-
-                if (handleAgentResponseRef.current) {
-                    await handleAgentResponseRef.current(retryResult, messagesWithFeedback, currentResearch);
-                }
-            }
-
-        } else if (result.type === "plan") {
-            const planData = result.data as Plan;
-            const planMessage: Message = {
-                id: uuidv4(),
-                type: "plan",
-                plan: planData,
-                status: "pending",
-                timestamp: Date.now()
-            };
-            dispatch({ type: "ADD_MESSAGE", payload: planMessage });
-            dispatch({ type: "SET_PLAN", payload: planData });
-            dispatch({ type: "SET_AGENT_STATE", payload: "planning" });
+        if (!response.ok) throw new Error((await response.json()).error || "Please try again.");
+        if (route === "design") {
+          await readProgress(response, add);
+        } else {
+          const diagram = await response.json();
+          if (controller.signal.aborted) return;
+          setCanvas(diagram);
+          add({ type: "canvas", status: "complete", message: diagram.summary });
+          return true;
         }
-    }, [dispatch, performResearch]);
-
-    useEffect(() => {
-        handleAgentResponseRef.current = handleAgentResponse;
-    }, [handleAgentResponse]);
-
-    const sendMessage = useCallback(async (content: string) => {
-        const lowerContent = content.toLowerCase();
-        const hasExistingApprovedPlan = state.planApproved && state.currentPlan;
-
-        // Determine if this is initial design or follow-up/scaling , needed for agent-B behavior
-        const isFollowUpRequest = !!hasExistingApprovedPlan;
-
-        // Determine phase: follow-up includes scaling, modifications, additions
-        const phase: "initial_design" | "follow_up" = hasExistingApprovedPlan ? "follow_up" : "initial_design";
-
-        // ALWAYS start fresh for clear-and-regenerate behavior (per user requirement)
-        dispatch({
-            type: "START_NEW_ROUND",
-            payload: { phase }
-        });
-
-        const userMessage: Message = {
-            id: uuidv4(),
-            type: "user",
-            content,
-            timestamp: Date.now()
-        };
-        dispatch({ type: "ADD_MESSAGE", payload: userMessage });
-        dispatch({ type: "SET_LOADING", payload: true });
-        dispatch({ type: "SET_AGENT_STATE", payload: "thinking" });
-
-        const thinkingMessage: Message = {
-            id: uuidv4(),
-            type: "thinking",
-            agent: "agent-b",
-            status: isFollowUpRequest ? "Processing your request..." : "Analyzing your requirements...",
-            timestamp: Date.now()
-        };
-        dispatch({ type: "ADD_MESSAGE", payload: thinkingMessage });
-
-        try {
-            // Pass phase to orchestrateAction
-            // Always use fresh state for new rounds (no old research, no old plan)
-            const result = await orchestrateAction(
-                content,
-                [...state.messages, userMessage],
-                undefined,
-                [], // Always fresh research for new round
-                null, // Always clear plan for regeneration
-                false,
-                0,
-                phase // Pass phase
-            ) as AgentBResponse;
-
-            dispatch({
-                type: "UPDATE_MESSAGE",
-                payload: { id: thinkingMessage.id, updates: { type: "system", content: "" } as Partial<Message> }
-            });
-
-            await handleAgentResponse(result, [...state.messages, userMessage], []);
-        } catch (error) {
-            console.error("Error sending message:", error);
-            const errorMessage: Message = {
-                id: uuidv4(),
-                type: "error",
-                message: "Failed to process your request. Please try again.",
-                timestamp: Date.now()
-            };
-            dispatch({ type: "ADD_MESSAGE", payload: errorMessage });
-        } finally {
-            dispatch({ type: "SET_LOADING", payload: false });
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          add({
+            type: "error",
+            message: error instanceof Error ? error.message : "Please try again.",
+          });
         }
-    }, [state.messages, state.planApproved, state.currentPlan, state.researchResults, dispatch, handleAgentResponse]);
-
-    const selectOption = useCallback(async (questionId: string, option: QuestionOption | string) => {
-        const answerText = typeof option === "string" ? option : option.label;
-
-        const userAnswer: Message = {
-            id: uuidv4(),
-            type: "user",
-            content: answerText,
-            timestamp: Date.now()
-        };
-        dispatch({ type: "ADD_MESSAGE", payload: userAnswer });
-        dispatch({ type: "SET_LOADING", payload: true });
-        dispatch({ type: "SET_AGENT_STATE", payload: "thinking" });
-        dispatch({ type: "SET_CURRENT_QUESTION", payload: null });
-
-        const thinkingMessage: Message = {
-            id: uuidv4(),
-            type: "thinking",
-            agent: "agent-b",
-            status: "Processing your answer...",
-            timestamp: Date.now()
-        };
-        dispatch({ type: "ADD_MESSAGE", payload: thinkingMessage });
-
-        // Mark the question as answered/disabled immediately
-        dispatch({
-            type: "UPDATE_MESSAGE",
-            payload: {
-                id: questionId,
-                updates: { answered: true } as Partial<Message>
-            }
-        });
-
-        try {
-            const updatedMessages = [...state.messages, userAnswer];
-
-            const phase: "initial_design" | "follow_up" =
-                state.conversationPhase === "idle" ? "initial_design" :
-                state.conversationPhase === "initial_design" || state.conversationPhase === "follow_up"
-                ? state.conversationPhase : "initial_design";
-
-            const result = await orchestrateAction(
-                answerText,
-                updatedMessages,
-                { questionId, answer: answerText },
-                state.researchResults,
-                null,
-                false,
-                0,
-                phase
-            ) as AgentBResponse;
-
-            dispatch({
-                type: "UPDATE_MESSAGE",
-                payload: { id: thinkingMessage.id, updates: { type: "system", content: "" } as Partial<Message> }
-            });
-
-            await handleAgentResponse(result, updatedMessages, state.researchResults);
-        } catch (error) {
-            console.error("Error selecting option:", error);
-        } finally {
-            dispatch({ type: "SET_LOADING", payload: false });
+      } finally {
+        if (pending.current === controller) {
+          pending.current = null;
+          setAgentState("idle");
         }
-    }, [state.messages, state.researchResults, state.conversationPhase, dispatch, handleAgentResponse]);
+      }
+    },
+    [add, select],
+  );
 
-    const approvePlan = useCallback(async () => {
-        if (!state.currentPlan) return;
+  const sendMessage = useCallback(
+    async (content: string, questionId?: string) => {
+      if (pending.current || !content.trim()) return;
+      const next: Message = {
+        id: crypto.randomUUID(),
+        type: "user",
+        content,
+        timestamp: Date.now(),
+      };
+      const history = messages.map((m) =>
+        m.type === "question" && !m.answered ? { ...m, answered: true } : m,
+      );
+      setMessages([...history, next]);
+      const isFollowUp = questionId ? followUp : Boolean(canvas);
+      setFollowUp(isFollowUp);
+      if (!questionId) setPlan(null);
+      // Keep UI history in the tab. Only the current requirements and last plan
+      // are needed by the model, never previous search snippets or UI events.
+      const lastPlan = history.map((m) => m.type).lastIndexOf("plan");
+      const relevant = history
+        .slice(Math.max(lastPlan, 0))
+        .filter((m) => m.type === "user" || m.type === "question" || m.type === "plan");
+      await run("design", {
+        messages: [...relevant, next],
+        phase: isFollowUp ? "follow_up" : "initial_design",
+      });
+    },
+    [messages, canvas, followUp, run],
+  );
 
-        dispatch({ type: "SET_LOADING", payload: true });
-        dispatch({ type: "SET_AGENT_STATE", payload: "generating" });
-        dispatch({ type: "SET_PLAN_APPROVED", payload: true });
+  const selectOption = useCallback(
+    (id: string, option: QuestionOption | string) =>
+      sendMessage(typeof option === "string" ? option : option.label, id),
+    [sendMessage],
+  );
 
-        const generatingMessage: Message = {
-            id: uuidv4(),
-            type: "canvas",
-            status: "generating",
-            message: "Generating architecture diagram...",
-            timestamp: Date.now()
-        };
-        dispatch({ type: "ADD_MESSAGE", payload: generatingMessage });
+  const approvePlan = useCallback(async () => {
+    const pendingPlan = messages.find((m) => m.type === "plan" && m.plan === currentPlan);
+    if (pendingPlan?.type === "plan") {
+      return run("canvas", { plan: currentPlan, review: pendingPlan.review?.feedback });
+    }
+  }, [currentPlan, messages, run]);
 
-        try {
-            const result = await generateCanvasAction(state.currentPlan);
+  const reset = useCallback(() => {
+    pending.current?.abort();
+    pending.current = null;
+    setAgentState("idle");
+    setMessages([welcome]);
+    setPlan(null);
+    setCanvas(null);
+    setFollowUp(false);
+  }, []);
 
-            dispatch({
-                type: "SET_CANVAS",
-                payload: {
-                    title: result.title || state.currentPlan.title,
-                    nodes: result.nodes,
-                    edges: result.edges
-                }
-            });
-            dispatch({
-                type: "UPDATE_MESSAGE",
-                payload: {
-                    id: generatingMessage.id,
-                    updates: { status: "complete", message: "Architecture diagram generated!" } as Partial<Message>
-                }
-            });
-        } catch (error) {
-            console.error("Error generating canvas:", error);
-            dispatch({
-                type: "UPDATE_MESSAGE",
-                payload: {
-                    id: generatingMessage.id,
-                    updates: { status: "error", message: "Failed to generate diagram" } as Partial<Message>
-                }
-            });
-            dispatch({ type: "SET_PLAN_APPROVED", payload: false });
-        } finally {
-            dispatch({ type: "SET_LOADING", payload: false });
-            dispatch({ type: "SET_AGENT_STATE", payload: "idle" });
-        }
-    }, [state.currentPlan, dispatch]);
-
-    const updateNodePosition = useCallback((id: string, position: { x: number; y: number }) => {
-        dispatch({ type: "UPDATE_NODE_POSITION", payload: { id, position } });
-    }, [dispatch]);
-
-    const reset = useCallback(() => {
-        dispatch({ type: "RESET" });
-    }, [dispatch]);
-
-    return {
-        sendMessage,
-        selectOption,
-        approvePlan,
-        updateNodePosition,
-        reset
-    };
+  return {
+    messages,
+    currentPlan,
+    agentState,
+    isLoading: agentState !== "idle",
+    canvasNodes: canvas?.nodes ?? [],
+    canvasEdges: canvas?.edges ?? [],
+    canvasTitle: canvas?.title ?? "",
+    planApproved: Boolean(currentPlan && canvas && messages.at(-1)?.type === "canvas"),
+    sendMessage,
+    selectOption,
+    approvePlan,
+    reset,
+  };
 }

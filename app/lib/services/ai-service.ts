@@ -1,68 +1,28 @@
-import { z } from "zod";
-import {
-  generateAnthropicText,
-  DEFAULT_ANTHROPIC_MODEL,
-  type AnthropicGenerateOptions
-} from "./anthropic-client";
-import { parseJsonSafely } from "./json-parser";
+import { getModel, type Selection } from "../chatgpt/model";
+import { PlanError } from "../chatgpt/session";
 
-/**
- * Standard text generation powered by Anthropic claude-haiku-5-5.
- */
-export async function generateWithHaiku(
-  systemPrompt: string,
-  userPrompt: string,
-  options?: AnthropicGenerateOptions
-): Promise<string> {
-  return generateAnthropicText(systemPrompt, userPrompt, {
-    model: DEFAULT_ANTHROPIC_MODEL,
-    temperature: options?.temperature ?? 0.7,
-    maxTokens: options?.maxTokens ?? 4096,
-    ...options
-  });
+export async function designModel(selection: Selection, signal: AbortSignal) {
+  const generate = await getModel(selection, signal);
+  return async (instructions: string, prompt: string) => {
+    const { text } = await generate(instructions, [{ role: "user", content: prompt }]);
+    return text;
+  };
 }
 
-/**
- * Structured JSON generation powered by Anthropic claude-haiku-5-5 with safe extraction.
- */
-export async function generateJsonWithHaiku<T>(
-  systemPrompt: string,
-  userPrompt: string,
-  schema?: z.ZodType<T>,
-  options?: AnthropicGenerateOptions
-): Promise<T> {
-  const rawText = await generateWithHaiku(systemPrompt, userPrompt, options);
-  const result = parseJsonSafely<T>(rawText, schema);
+export type DesignModel = Awaited<ReturnType<typeof designModel>>;
 
-  if (!result.success) {
-    throw new Error(`Failed to parse structured model response: ${result.error}`);
-  }
-
-  return result.data;
+export function designError(error: unknown) {
+  return error instanceof PlanError
+    ? error.message
+    : "Could not finish this design. Please try again.";
 }
 
-/**
- * Backward compatibility: Aliased to Claude Haiku 5.5
- */
-export async function generateWithGemini(
-  systemPrompt: string,
-  userPrompt: string,
-  options?: AnthropicGenerateOptions
-): Promise<string> {
-  return generateWithHaiku(systemPrompt, userPrompt, options);
-}
-
-/**
- * Backward compatibility: Aliased to Claude Haiku 5.5 for validator agent
- */
-export async function generateWithValidator(
-  systemPrompt: string,
-  userPrompt: string,
-  options?: AnthropicGenerateOptions
-): Promise<string> {
-  return generateWithHaiku(systemPrompt, userPrompt, {
-    temperature: options?.temperature ?? 0.1,
-    maxTokens: options?.maxTokens ?? 4096,
-    ...options
-  });
+export function failure(error: unknown) {
+  return Response.json(
+    { error: designError(error) },
+    {
+      status: error instanceof PlanError ? error.status : 502,
+      headers: { "Cache-Control": "no-store" },
+    },
+  );
 }

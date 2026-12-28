@@ -21,19 +21,5 @@ export const CanvasEdgeSchema = z.object({
   animated: z.boolean().optional()
 });
 
-export const ViewportSchema = z.object({
-  x: z.number(),
-  y: z.number(),
-  zoom: z.number()
-});
-
-export const CanvasDataSchema = z.object({
-  nodes: z.array(CanvasNodeSchema),
-  edges: z.array(CanvasEdgeSchema),
-  viewport: ViewportSchema.optional()
-});
-
 export type CanvasNode = z.infer<typeof CanvasNodeSchema>;
 export type CanvasEdge = z.infer<typeof CanvasEdgeSchema>;
-export type Viewport = z.infer<typeof ViewportSchema>;
-export type CanvasData = z.infer<typeof CanvasDataSchema>;

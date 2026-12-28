@@ -2,7 +2,6 @@
 
 import { motion } from "framer-motion";
 import { MessageBubble } from "./message-bubble";
-import { ThinkingIndicator } from "./thinking-indicator";
 import { ResearchStatus } from "./research-status";
 import { QuestionSelector } from "./question-selector";
 import { ValidationProgress } from "./validation-progress";
@@ -43,21 +42,12 @@ export function MessageItem({
                 />
             );
 
-        case "thinking":
-            return (
-                <ThinkingIndicator
-                    agent={message.agent}
-                    status={message.status}
-                />
-            );
-
         case "research":
             return (
                 <ResearchStatus
                     query={message.query}
                     sources={message.sources}
                     summary={message.summary}
-                    isLoading={message.isLoading}
                 />
             );
 
@@ -77,12 +67,11 @@ export function MessageItem({
             const isPlanApproved = planApproved && message.plan.title === currentPlan?.title;
             return (
                 <div>
-                    {/* Always show validation success before the plan */}
                     <div className="mb-2">
                         <ValidationProgress
                             status="approved"
-                            title="Validator Agent: Validated"
-                            feedback="Plan successfully validated."
+                            title={message.review?.title}
+                            feedback={message.review?.feedback}
                         />
                     </div>
                     <motion.div
@@ -107,7 +96,7 @@ export function MessageItem({
                         </p>
                         <button
                             onClick={() => onReviewPlan(message.plan)}
-                            disabled={isPlanApproved}
+                            disabled={isLoading || isPlanApproved || !currentPlan || message.plan !== currentPlan}
                             className="w-full py-2 bg-accent text-background text-sm font-medium rounded-lg hover:bg-accent/90 transition-colors disabled:opacity-50"
                         >
                             {isPlanApproved ? "Plan Approved" : "Review Plan"}
@@ -124,20 +113,10 @@ export function MessageItem({
                 <motion.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className={`p-4 rounded-lg border ${message.status === "generating"
-                        ? "bg-blue-500/5 border-blue-500/20"
-                        : message.status === "complete"
-                            ? "bg-green-500/5 border-green-500/20"
-                            : "bg-red-500/5 border-red-500/20"
-                        }`}
+                    className="p-4 rounded-lg border bg-green-500/5 border-green-500/20"
                 >
-                    <p className={`text-xs uppercase tracking-wider mb-1 ${message.status === "generating"
-                        ? "text-blue-400"
-                        : message.status === "complete"
-                            ? "text-green-400"
-                            : "text-red-400"
-                        }`}>
-                        Canvas Generator Agent
+                    <p className="text-xs uppercase tracking-wider mb-1 text-green-400">
+                        Architect · Diagram ready
                     </p>
                     <p className="text-sm text-foreground/80">{message.message}</p>
                 </motion.div>

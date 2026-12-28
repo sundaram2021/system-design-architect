@@ -11,7 +11,7 @@ interface ChatHeaderProps {
 
 export function ChatHeader({ isVisible, onToggle }: ChatHeaderProps) {
     return (
-        <div className="p-6 border-b border-border flex items-center justify-between min-w-[400px]">
+        <div className="p-6 border-b border-border flex items-center justify-between min-w-[min(400px,100vw)]">
             <motion.div
                 animate={{ opacity: isVisible ? 1 : 0 }}
                 className="flex items-center gap-3"
@@ -23,6 +23,7 @@ export function ChatHeader({ isVisible, onToggle }: ChatHeaderProps) {
             </motion.div>
 
             <button
+                aria-label={isVisible ? "Close sidebar" : "Open sidebar"}
                 onClick={onToggle}
                 className="p-2 hover:bg-white/5 rounded-md transition-colors absolute right-4 top-6"
             >

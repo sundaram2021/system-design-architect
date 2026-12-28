@@ -3,13 +3,18 @@
 import { motion, AnimatePresence } from "framer-motion";
 import { HeroSection } from "./hero-section";
 import { LoadingState } from "./loading-state";
-import { CanvasElement } from "./canvas-element";
+import dynamic from "next/dynamic";
+const CanvasElement = dynamic(() => import("./canvas-element").then(mod => mod.CanvasElement), {
+    ssr: false, loading: () => <LoadingState />,
+});
 
 interface CanvasAreaProps {
     state: 1 | 2 | 3;
+    showLogin: boolean;
+    onOpen: () => void;
 }
 
-export function CanvasArea({ state }: CanvasAreaProps) {
+export function CanvasArea({ state, showLogin, onOpen }: CanvasAreaProps) {
     return (
         <div className="relative w-full h-full">
             <AnimatePresence mode="wait">
@@ -19,10 +24,10 @@ export function CanvasArea({ state }: CanvasAreaProps) {
                         initial={{ opacity: 0 }}
                         animate={{ opacity: 1 }}
                         exit={{ opacity: 0, scale: 0.95 }}
-                        transition={{ duration: 0.6 }}
+                        transition={{ duration: 0.15 }}
                         className="w-full h-full"
                     >
-                        <HeroSection />
+                        <HeroSection showLogin={showLogin} onOpen={onOpen} />
                     </motion.div>
                 )}
 
@@ -32,7 +37,7 @@ export function CanvasArea({ state }: CanvasAreaProps) {
                         initial={{ opacity: 0, scale: 1.05 }}
                         animate={{ opacity: 1, scale: 1 }}
                         exit={{ opacity: 0, y: -20 }}
-                        transition={{ duration: 0.5 }}
+                        transition={{ duration: 0.15 }}
                         className="w-full h-full"
                     >
                         <LoadingState />
@@ -44,7 +49,7 @@ export function CanvasArea({ state }: CanvasAreaProps) {
                         key="canvas"
                         initial={{ opacity: 0, y: 20 }}
                         animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.8, ease: "easeOut" }}
+                        transition={{ duration: 0.2, ease: "easeOut" }}
                         className="w-full h-full"
                     >
                         <CanvasElement />

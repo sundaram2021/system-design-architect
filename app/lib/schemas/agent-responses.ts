@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PlanSchema } from "./message";
 
 export const AgentBQuestionResponseSchema = z.object({
   type: z.literal("question"),
@@ -32,31 +33,7 @@ export const AgentBResearchRequestSchema = z.object({
 });
 
 export const AgentBPlanResponseSchema = z.object({
-  type: z.literal("plan"),
-  data: z.object({
-    title: z.string(),
-    summary: z.string(),
-    components: z.array(z.object({
-      id: z.string(),
-      name: z.string(),
-      type: z.enum(["frontend", "backend", "database", "cache", "queue", "gateway", "service", "external"]),
-      description: z.string(),
-      technologies: z.array(z.string()),
-      connections: z.array(z.string())
-    })),
-    dataFlow: z.array(z.object({
-      from: z.string(),
-      to: z.string(),
-      description: z.string()
-    }))
-  })
-});
-
-export const AgentBThinkingResponseSchema = z.object({
-  type: z.literal("thinking"),
-  data: z.object({
-    status: z.string()
-  })
+  type: z.literal("plan"), data: PlanSchema
 });
 
 export const AgentBOutOfScopeResponseSchema = z.object({
@@ -70,26 +47,11 @@ export const AgentBResponseSchema = z.discriminatedUnion("type", [
   AgentBQuestionResponseSchema,
   AgentBResearchRequestSchema,
   AgentBPlanResponseSchema,
-  AgentBThinkingResponseSchema,
   AgentBOutOfScopeResponseSchema
 ]);
 
-export const AgentCCanvasResponseSchema = z.object({
-  title: z.string().optional(),
-  nodes: z.array(z.object({
-    id: z.string(),
-    label: z.string(),
-    icon: z.string(),
-    nodeType: z.enum(["frontend", "backend", "database", "cache", "queue", "gateway", "service", "external"]),
-    x: z.number(),
-    y: z.number()
-  })),
-  edges: z.array(z.object({
-    id: z.string(),
-    source: z.string(),
-    target: z.string()
-  }))
-});
+export const LayoutSchema = z.object({ rows: z.array(z.array(z.string()).min(1)).min(1) });
+export const FinalDiagramSchema = LayoutSchema.extend({ summary: z.string().trim().min(1).max(1200) });
 
 export const AgentDReviewResponseSchema = z.object({
   status: z.enum(["approved", "changes_requested"]),
@@ -109,9 +71,7 @@ export const AgentAResearchResultSchema = z.object({
 
 export type AgentBQuestionResponse = z.infer<typeof AgentBQuestionResponseSchema>;
 export type AgentBResearchRequest = z.infer<typeof AgentBResearchRequestSchema>;
-export type AgentBPlanResponse = z.infer<typeof AgentBPlanResponseSchema>;
-export type AgentBResponse = z.infer<typeof AgentBResponseSchema>;
-export type AgentCCanvasResponse = z.infer<typeof AgentCCanvasResponseSchema>;
 export type AgentDReviewResponse = z.infer<typeof AgentDReviewResponseSchema>;
 export type AgentAResearchResult = z.infer<typeof AgentAResearchResultSchema>;
 export type ResearchQuery = z.infer<typeof ResearchQuerySchema>;
+export type AgentBResponse = z.infer<typeof AgentBResponseSchema>;

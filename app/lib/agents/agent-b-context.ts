@@ -4,15 +4,12 @@ import type { AgentAResearchResult } from "../schemas/agent-responses";
 export interface ConversationContext {
   messages: Message[];
   researchResults?: AgentAResearchResult[];
-  researchAttemptCount?: number;
-  questionAnswers?: { questionId: string; answer: string | string[] }[];
+
 }
 
 export function extractCurrentConversation(messages: Message[]): Message[] {
-  const lastUserMessageIndex = messages
-    .map((m, i) => ({ m, i }))
-    .filter(({ m }) => m.type === "user")
-    .pop()?.i ?? 0;
+  let lastUserMessageIndex = messages.length - 1;
+  while (lastUserMessageIndex > 0 && messages[lastUserMessageIndex].type !== "user") lastUserMessageIndex--;
 
   let startIndex = 0;
   for (let i = lastUserMessageIndex - 1; i >= 0; i--) {
@@ -21,7 +18,7 @@ export function extractCurrentConversation(messages: Message[]): Message[] {
       break;
     }
     if (messages[i].type === "plan" && i < lastUserMessageIndex - 1) {
-      startIndex = i + 1;
+      startIndex = i;
       break;
     }
   }
@@ -48,6 +45,8 @@ export function buildConversationHistory(context: ConversationContext): string {
     } else if (msg.type === "question") {
       parts.push(`Architect asked: ${msg.question}`);
       questionCount++;
+    } else if (msg.type === "plan") {
+      parts.push(`Prior architecture: ${JSON.stringify(msg.plan)}`);
     } else if (msg.type === "research") {
       if (msg.summary) {
         parts.push(`Research findings: ${msg.summary}`);

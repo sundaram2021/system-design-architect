@@ -1,5 +1,5 @@
 import { searchAndSummarize } from "../services/exa-service";
-import { generateWithHaiku } from "../services/ai-service";
+import type { DesignModel } from "../services/ai-service";
 import { parseJsonSafely } from "../services/json-parser";
 import { AGENT_A_SUMMARY_PROMPT } from "./prompts";
 import type { AgentAResearchResult } from "../schemas/agent-responses";
@@ -10,6 +10,7 @@ interface AgentASummaryResponse {
 }
 
 export async function performResearch(
+  generate: DesignModel,
   query: string,
   context: string
 ): Promise<AgentAResearchResult> {
@@ -22,32 +23,22 @@ export async function performResearch(
     combinedText = searchData.rawResults
       .map((r, i) => `Source ${i + 1}: ${r.title}\n${r.text.substring(0, 500)}`)
       .join("\n\n");
-  } catch (err) {
-    console.warn("Exa search error, falling back to internal architectural analysis:", err);
-    sources = [
-      {
-        title: "Standard Production Architecture Best Practices",
-        url: "https://system-design-standards.internal",
-        snippet: `Realistic, battle-tested architectural guidelines for ${query}`
-      }
-    ];
+  } catch {
+    // Exa is optional. Do not fabricate sources when search is unavailable.
     combinedText = `Analyze realistic architectural technology trade-offs for: "${query}". Context: "${context}".`;
   }
 
   const summaryPrompt = `Research Query: "${query}"\nContext: ${context}\n\nSearch Context:\n${combinedText || query}\n\nAnalyze and provide a practical, realistic summary and recommendation.`;
 
-  const summaryResponse = await generateWithHaiku(
+  const summaryResponse = await generate(
     AGENT_A_SUMMARY_PROMPT,
-    summaryPrompt,
-    { temperature: 0.2 }
+    summaryPrompt
   );
 
   const parsed = parseJsonSafely<AgentASummaryResponse>(summaryResponse);
-  const data = parsed.success ? parsed.data : {};
-
+  if (!parsed.success || typeof parsed.data?.summary !== "string") throw new Error("Invalid research response");
   return {
-    sources,
-    summary: data.summary || "Standard production technology stack verified for this use case.",
-    recommendation: data.recommendation || "Recommend adopting standard, battle-tested components (e.g., PostgreSQL, Redis, clean API service) to minimize operational complexity."
+    sources, summary: parsed.data.summary,
+    recommendation: typeof parsed.data.recommendation === "string" ? parsed.data.recommendation : ""
   };
 }

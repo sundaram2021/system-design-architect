@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { motion } from "framer-motion";
+import { PlanControls } from "./plan-controls";
+import { usePlan } from "../lib/chatgpt/provider";
 import { ChatHeader } from "./chat/chat-header";
 import { ChatInput } from "./chat/chat-input";
 import { MessageList } from "./chat/message-list";
@@ -28,11 +30,12 @@ export function ChatSidebar({ isVisible, onToggle }: ChatSidebarProps) {
         approvePlan
     } = useArchitect();
 
+    const { model } = usePlan();
     const reviewAttempts = useReviewAttempts(messages);
 
     const handleApprove = async () => {
         setShowPlanModal(false);
-        await approvePlan();
+        if (await approvePlan() && window.matchMedia("(max-width: 767px)").matches) onToggle();
     };
 
     const getPlanStatus = () => {
@@ -46,15 +49,17 @@ export function ChatSidebar({ isVisible, onToggle }: ChatSidebarProps) {
                 initial={{ width: 400 }}
                 animate={{ width: isVisible ? 400 : 80 }}
                 transition={{ type: "spring", damping: 25, stiffness: 200 }}
-                className="h-full bg-sidebar border-r border-border z-40 flex flex-col shadow-2xl relative overflow-hidden"
+                className="h-full shrink-0 max-w-[100vw] bg-sidebar border-r border-border z-40 flex flex-col shadow-2xl absolute md:relative overflow-hidden"
             >
                 <ChatHeader isVisible={isVisible} onToggle={onToggle} />
 
+                {isVisible && <div className="px-5 py-4 border-b border-border"><PlanControls disabled={isLoading} /></div>}
+                <div className="flex flex-col min-h-0 flex-1" inert={!isVisible}>
                 <MessageList
                     messages={messages}
                     agentState={agentState}
                     reviewAttempts={reviewAttempts}
-                    isLoading={isLoading}
+                    isLoading={isLoading || !model}
                     planApproved={planApproved}
                     currentPlan={currentPlan}
                     isVisible={isVisible}
@@ -66,10 +71,11 @@ export function ChatSidebar({ isVisible, onToggle }: ChatSidebarProps) {
                     animate={{ opacity: isVisible ? 1 : 0 }}
                 >
                     <ChatInput
-                        isLoading={isLoading}
+                        isLoading={isLoading} disabled={!model}
                         onSendMessage={sendMessage}
                     />
                 </motion.div>
+                </div>
             </motion.aside>
 
             {currentPlan && (
